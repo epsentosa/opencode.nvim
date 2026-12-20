@@ -52,8 +52,9 @@ local function find_files_fast(pattern)
 
   local tools_order = { 'server', 'fd', 'fdfind', 'rg', 'git' }
   local commands = {
-    fd = ' --type f --type l --full-path  --color=never -E .git -E node_modules -i %s --max-results %d 2>/dev/null',
-    fdfind = ' --type f --type l --color=never -E .git -E node_modules --full-path -i %s --max-results %d 2>/dev/null',
+    -- fd prints directories with a trailing "/", like the server does
+    fd = ' --type f --type l --type d --full-path  --color=never -E .git -E node_modules -i %s --max-results %d 2>/dev/null',
+    fdfind = ' --type f --type l --type d --color=never -E .git -E node_modules --full-path -i %s --max-results %d 2>/dev/null',
     rg = ' --files --no-messages --color=never | grep -i %s 2>/dev/null | head -%d',
     git = ' ls-files --cached --others --exclude-standard | grep -i %s | head -%d',
     server = function(pattern)
@@ -87,9 +88,20 @@ local function find_files_fast(pattern)
   return {}
 end
 
+-- fnamemodify(':t') is '' for a directory path ending in "/"; use the last
+-- segment (keeping the "/") so folders get a name and rank by it.
+---@param path string
+---@return string
+local function basename(path)
+  local is_dir = vim.endswith(path, '/')
+  local name = vim.fn.fnamemodify(is_dir and path:sub(1, -2) or path, ':t')
+  return is_dir and name .. '/' or name
+end
+
 ---@param file string
 ---@return CompletionItem
 local function create_file_item(file, suffix, priority)
+  -- For "a/b/" this gives dir "a/b" and filename "", so file_path stays "a/b/"
   local filename = vim.fn.fnamemodify(file, ':t')
   local dir = vim.fn.fnamemodify(file, ':h')
   local file_path = dir == '.' and filename or dir .. '/' .. filename
@@ -114,7 +126,7 @@ local function create_file_item(file, suffix, priority)
     insert_text = file_path,
     source_name = 'files',
     priority = priority,
-    data = { name = filename, full_path = full_path },
+    data = { name = basename(file), full_path = full_path },
   }
 end
 
@@ -146,7 +158,7 @@ local file_source = {
       return create_file_item(file, nil, 10)
     end, files_and_dirs)
     sort_util.sort_by_relevance(items, input, function(item)
-      return vim.fn.fnamemodify(item.label, ':t')
+      return basename(item.label)
     end, function(a, b)
       return #a.label < #b.label
     end)

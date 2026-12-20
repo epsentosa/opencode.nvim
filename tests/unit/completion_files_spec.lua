@@ -43,6 +43,24 @@ describe('file completion responsiveness', function()
     assert.equals('file.lua', result:wait()[1].insert_text)
   end)
 
+  it('offers directories as folder items named after their last segment', function()
+    state.jobs.set_server({
+      operations = {
+        find_files = function()
+          return Promise.new():resolve({ 'src/file.lua', 'src/file/' })
+        end,
+      },
+    })
+    local items = complete():wait()
+    local folder = vim.iter(items):find(function(item)
+      return item.kind == 'folder'
+    end)
+    assert.is_not_nil(folder)
+    assert.equals('src/file/', folder.insert_text)
+    assert.equals('file/', folder.data.name)
+    assert.equals(vim.fn.getcwd() .. '/src/file/', folder.data.full_path)
+  end)
+
   it('falls back asynchronously when the server search rejects', function()
     state.jobs.set_server({
       operations = {

@@ -800,9 +800,10 @@ end
 
 ---@param connection OpencodeV2Connection
 function M.find_files(connection, query, location, path_map, reverse_path_map)
+  -- No `type`: the server then returns files and directories (directories
+  -- end in "/"), so @ mentions can attach a whole folder like the TUI.
   return json_request(connection, 'V2 find_files', 'GET', '/api/fs/find', {
     query = query,
-    type = 'file',
     location = { directory = location_directory(location, path_map) },
   }):and_then(function(value)
     local data = require_table('V2 find_files', unwrap_data('V2 find_files', value, reverse_path_map))
