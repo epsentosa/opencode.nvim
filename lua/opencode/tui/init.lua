@@ -1,0 +1,181 @@
+-- opencode.tui: makes the opencode.nvim panel look and work like the opencode TUI.
+--
+-- A recipe (see docs/recipes/README.md), so the rest of the plugin stays as
+-- upstream ships it:
+--
+--   require("opencode").setup({ recipes = { "opencode.tui" }, ... })
+--
+-- Options in `M.opts` merge beneath the user's, so any key can still be
+-- changed or turned off (`false`) in setup(). Hooks are chained with the
+-- user's, not replaced. See docs/tui.md.
+--
+--   keys     <C-x> leader keys like the TUI (opencode.tui.keys)
+--   palette  <C-p> command palette (opencode.tui.palette)
+--   sidebar  context / MCP / LSP / modified files (opencode.tui.sidebar)
+--   summary  "+ 1 edit, 2 thoughts" lines for hidden steps (opencode.tui.summary)
+--   model    "provider · Model Name" in headers and footer (opencode.tui.model)
+--   picker   session picker without preview, confirm before delete
+--   drop     images dragged in from the file manager become attachments
+--   fixes    output drift self-heal and other workarounds (opencode.tui.fixes)
+
+local M = {}
+
+local keys = require('opencode.tui.keys')
+
+local function palette()
+  require('opencode.tui.palette').open()
+end
+
+local function summary_or(fallback)
+  return function()
+    if not require('opencode.tui.summary').toggle_at_cursor() then
+      fallback()
+    end
+  end
+end
+
+-- Shift/Alt+Enter: line break. Fed with "n" (no remap) so it never triggers the
+-- submit mapping, and "i" (front of the queue) so it lands before keys typed
+-- right after it.
+local function newline()
+  local key = vim.api.nvim_get_mode().mode:sub(1, 1) == 'i' and '<CR>' or 'o'
+  vim.api.nvim_feedkeys(vim.keycode(key), 'ni', false)
+end
+
+M.opts = {
+  keymap = {
+    output_window = vim.tbl_extend('force', keys.panel_keymaps({ 'n' }), {
+      -- On a "+ 1 edit, 2 thoughts" summary line: expand/collapse its steps
+      ['<CR>'] = {
+        summary_or(function()
+          require('opencode.api').jump_to_target_at_cursor()
+        end),
+        desc = 'Toggle step summary / jump to target at cursor',
+      },
+      ['za'] = {
+        summary_or(function()
+          pcall(vim.cmd, 'normal! za')
+        end),
+        desc = 'Toggle step summary / fold',
+      },
+      ['<S-Tab>'] = { 'switch_mode', mode = { 'n' }, desc = 'Switch agent (build/plan)' },
+      ['<C-p>'] = { palette, mode = { 'n' }, desc = 'Opencode keymap palette' },
+      ['<C-t>'] = { 'cycle_variant', mode = { 'n' }, desc = 'Cycle model variant (thinking effort)' },
+      -- <C-[> (previous tab) is mapped in setup(), see below
+      ['<C-]>'] = { 'next_session_tab', mode = { 'n' }, desc = 'Next session tab' },
+    }),
+    -- <C-x> keys in insert mode too (like typing ctrl+x m in the TUI prompt)
+    input_window = vim.tbl_extend('force', keys.panel_keymaps({ 'n', 'i' }), {
+      -- Enter sends, Shift/Alt+Enter add a line. Lowercase "<cr>"/"<S-cr>": the
+      -- same table keys as the plugin's defaults, so these replace them.
+      -- defer_to_completion: with a completion menu open, Enter picks the item.
+      ['<cr>'] = { 'submit_input_prompt', mode = { 'n', 'i' }, desc = 'Submit prompt', defer_to_completion = true },
+      ['<S-cr>'] = { newline, mode = { 'n', 'i' }, desc = 'New line' },
+      -- Mapped so Neovim doesn't split Alt+Enter into <Esc><CR> (= submit)
+      ['<M-cr>'] = { newline, mode = { 'n', 'i' }, desc = 'New line' },
+      ['<S-Tab>'] = {
+        'switch_mode',
+        mode = { 'n', 'i' },
+        desc = 'Switch agent (build/plan)',
+        defer_to_completion = true,
+      },
+      ['<C-p>'] = { palette, mode = { 'n', 'i' }, desc = 'Opencode keymap palette', defer_to_completion = true },
+      ['<C-t>'] = {
+        'cycle_variant',
+        mode = { 'n', 'i' },
+        desc = 'Cycle model variant (thinking effort)',
+        defer_to_completion = true,
+      },
+      ['<C-]>'] = { 'next_session_tab', mode = { 'n', 'i' }, desc = 'Next session tab' },
+    }),
+  },
+}
+
+---Run `extra` after the user's hook (if any) of the same name.
+local function chain_hook(name, extra)
+  local hooks = require('opencode.config').values.hooks
+  local user = hooks[name]
+  hooks[name] = function(...)
+    if user then
+      pcall(user, ...)
+    end
+    return extra(...)
+  end
+end
+
+local function setup_hooks()
+  local hooks = require('opencode.config').values.hooks
+  -- Footer: "provider · Model Name"; a user hook runs first and may hide it (nil)
+  local user_footer = hooks.on_footer_render
+  hooks.on_footer_render = function(segments)
+    if user_footer then
+      segments = user_footer(segments)
+      if segments == nil then
+        return nil
+      end
+    end
+    return require('opencode.tui.model').footer_hook(segments)
+  end
+  chain_hook('on_file_edited', function()
+    require('opencode.tui.sidebar').on_file_edited()
+  end)
+  chain_hook('on_done_thinking', function(session)
+    require('opencode.tui.sidebar').on_done_thinking(session)
+    vim.schedule(require('opencode.tui.fixes').check)
+  end)
+end
+
+-- <C-[> = previous session tab, <Esc> = close, inside the panel only.
+-- Not in the keymap table: the plugin treats <C-[> and <Esc> as the same key
+-- (both are "\27" raw) and would silently skip one of them. Neovim keeps them
+-- apart when the terminal supports it. In the input buffer also in insert mode,
+-- so one press switches tabs while typing; insert-mode <Esc> is mapped to
+-- itself so a plain Esc (an exact match) still leaves insert mode.
+local function setup_esc_keys()
+  vim.api.nvim_create_autocmd('BufEnter', {
+    group = vim.api.nvim_create_augroup('opencode-tui-tabs', { clear = true }),
+    callback = function(ev)
+      local ft = vim.bo[ev.buf].filetype
+      if ft ~= 'opencode' and ft ~= 'opencode_output' then
+        return
+      end
+      local prev_tab = function()
+        require('opencode.api').prev_session_tab()
+      end
+      vim.keymap.set('n', '<Esc>', function()
+        require('opencode.api').close()
+      end, { buf = ev.buf, silent = true, desc = 'Close Opencode windows' })
+      vim.keymap.set('n', '<C-[>', prev_tab, { buf = ev.buf, silent = true, desc = 'Previous session tab' })
+      if ft == 'opencode' then
+        vim.keymap.set('i', '<Esc>', '<Esc>', { buf = ev.buf, silent = true, desc = 'Leave insert mode' })
+        vim.keymap.set('i', '<C-[>', prev_tab, { buf = ev.buf, silent = true, desc = 'Previous session tab' })
+      end
+    end,
+  })
+end
+
+-- /new opens a new session tab (like <C-x>n) instead of replacing the current
+-- tab's session. Typed, picked and palette slash commands all read this one
+-- table. "session tab [title]" = :Opencode session tab.
+local function setup_new_command()
+  local def = require('opencode.commands.slash').get_builtin_command_definitions()['/new']
+  if def then
+    def.preset_args = { 'tab' }
+    def.cmd_str = 'session tab'
+    def.desc = 'New session tab'
+  end
+end
+
+function M.setup()
+  setup_hooks()
+  setup_esc_keys()
+  setup_new_command()
+  require('opencode.tui.summary').setup()
+  require('opencode.tui.model').setup()
+  require('opencode.tui.picker').setup()
+  require('opencode.tui.sidebar').setup()
+  require('opencode.tui.drop').setup()
+  require('opencode.tui.fixes').setup()
+end
+
+return M

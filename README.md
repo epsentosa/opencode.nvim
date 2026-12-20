@@ -8,6 +8,12 @@ A Neovim frontend for [OpenCode](https://opencode.ai). Chat with the agent in a
 side panel, send it files, selections, and diagnostics, and review its edits
 without leaving the editor.
 
+> **Fork of [sudo-tee/opencode.nvim](https://github.com/sudo-tee/opencode.nvim)**
+> with one addition: the [`opencode.tui`](docs/tui.md) recipe, which makes the
+> panel look and work like the opencode TUI (`<C-x>` leader keys, `<C-p>`
+> command palette, sidebar, step summaries, output drift self-heal). Enable it
+> with `recipes = { 'opencode.tui' }`.
+
 ---
 
 <div align="center">
