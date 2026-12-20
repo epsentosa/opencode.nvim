@@ -123,7 +123,9 @@ local function create_file_item(file, suffix, priority)
     kind_icon = icons.get(kind),
     detail = detail,
     documentation = 'Path: ' .. detail,
-    insert_text = file_path,
+    -- Folders end in "/", a completion trigger character (slash commands), so
+    -- the menu would reopen on the folder's contents; a space ends the mention.
+    insert_text = kind == 'folder' and file_path .. ' ' or file_path,
     source_name = 'files',
     priority = priority,
     data = { name = basename(file), full_path = full_path },

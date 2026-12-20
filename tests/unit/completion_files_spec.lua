@@ -56,7 +56,13 @@ describe('file completion responsiveness', function()
       return item.kind == 'folder'
     end)
     assert.is_not_nil(folder)
-    assert.equals('src/file/', folder.insert_text)
+    assert.equals('src/file/ ', folder.insert_text)
+    assert.equals(
+      'src/file.lua',
+      vim.iter(items):find(function(item)
+        return item.kind == 'file'
+      end).insert_text
+    )
     assert.equals('file/', folder.data.name)
     assert.equals(vim.fn.getcwd() .. '/src/file/', folder.data.full_path)
   end)
