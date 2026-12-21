@@ -131,6 +131,21 @@ M.other = {
   ['panel.close'] = { '<Esc>' },
 }
 
+--- Whether normal-mode <Esc> closes the panel. Off when the user disables the
+--- plugin's <esc> close key (keymap.output_window/input_window ['<esc>'] = false);
+--- opencode.tui's own <Esc> maps (panel, sidebar) follow that choice.
+function M.esc_closes()
+  local keymap = require('opencode.config').values.keymap or {}
+  for _, group in ipairs({ 'output_window', 'input_window' }) do
+    for lhs, def in pairs(keymap[group] or {}) do
+      if lhs:lower() == '<esc>' and def == false then
+        return false
+      end
+    end
+  end
+  return true
+end
+
 --- Plugin keymap entries for the <C-x> keys, in the given modes.
 function M.panel_keymaps(modes)
   local maps = {}
@@ -177,6 +192,8 @@ function M.keys_for(id)
   if id == 'panel.toggle' then
     local lhs = require('opencode.config').get_key_for_function('editor', 'toggle')
     other = lhs and { lhs } or {}
+  elseif id == 'panel.close' and not M.esc_closes() then
+    other = {}
   end
   for _, lhs in ipairs(other) do
     table.insert(keys, M.tui(lhs))

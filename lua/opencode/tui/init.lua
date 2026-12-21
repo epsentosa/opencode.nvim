@@ -125,12 +125,15 @@ local function setup_hooks()
   end)
 end
 
--- <C-[> = previous session tab, <Esc> = close, inside the panel only.
+-- <C-[> = previous session tab, <Esc> = close (unless the user disabled the
+-- <esc> close key, see keys.esc_closes), inside the panel only.
 -- Not in the keymap table: the plugin treats <C-[> and <Esc> as the same key
 -- (both are "\27" raw) and would silently skip one of them. Neovim keeps them
 -- apart when the terminal supports it. In the input buffer also in insert mode,
 -- so one press switches tabs while typing; insert-mode <Esc> is mapped to
--- itself so a plain Esc (an exact match) still leaves insert mode.
+-- itself so a plain Esc (an exact match) still leaves insert mode. Same in
+-- normal mode when <Esc> doesn't close: mapped to itself, or a raw Esc would
+-- fall through to <C-[> and switch tabs.
 local function setup_esc_keys()
   vim.api.nvim_create_autocmd('BufEnter', {
     group = vim.api.nvim_create_augroup('opencode-tui-tabs', { clear = true }),
@@ -142,9 +145,13 @@ local function setup_esc_keys()
       local prev_tab = function()
         require('opencode.api').prev_session_tab()
       end
-      vim.keymap.set('n', '<Esc>', function()
-        require('opencode.api').close()
-      end, { buf = ev.buf, silent = true, desc = 'Close Opencode windows' })
+      if require('opencode.tui.keys').esc_closes() then
+        vim.keymap.set('n', '<Esc>', function()
+          require('opencode.api').close()
+        end, { buf = ev.buf, silent = true, desc = 'Close Opencode windows' })
+      else
+        vim.keymap.set('n', '<Esc>', '<Esc>', { buf = ev.buf, silent = true, desc = 'Esc (panel stays open)' })
+      end
       vim.keymap.set('n', '<C-[>', prev_tab, { buf = ev.buf, silent = true, desc = 'Previous session tab' })
       if ft == 'opencode' then
         vim.keymap.set('i', '<Esc>', '<Esc>', { buf = ev.buf, silent = true, desc = 'Leave insert mode' })

@@ -381,7 +381,9 @@ local function scratch(name)
     require('opencode.api').close()
   end
   map('q', close, 'Close Opencode windows')
-  map('<Esc>', close, 'Close Opencode windows')
+  if require('opencode.tui.keys').esc_closes() then
+    map('<Esc>', close, 'Close Opencode windows')
+  end
   return buf
 end
 
