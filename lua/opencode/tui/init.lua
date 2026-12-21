@@ -167,7 +167,9 @@ local function setup_esc_keys()
       local prev_tab = function()
         require('opencode.api').prev_session_tab()
       end
-      if require('opencode.tui.keys').esc_closes() then
+      if require('opencode.ui.dialog').holds_key(ev.buf, '<Esc>') then
+        -- <Esc> dismisses the open question / permission; the dialog restores ours
+      elseif require('opencode.tui.keys').esc_closes() then
         vim.keymap.set('n', '<Esc>', function()
           require('opencode.api').close()
         end, { buf = ev.buf, silent = true, desc = 'Close Opencode windows' })
