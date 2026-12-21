@@ -54,6 +54,92 @@ describe('Dialog', function()
     package.loaded['opencode.ui.input_window'] = nil
   end)
 
+  describe('keymaps it replaces', function()
+    local function new_dialog()
+      return Dialog.new({
+        buffer = output_buf,
+        hide_input = false,
+        keymaps = { select_aliases = { '<Tab>' } },
+        on_select = function() end,
+        get_option_count = function()
+          return 2
+        end,
+      })
+    end
+
+    local function get_map(key)
+      return vim.api.nvim_buf_call(output_buf, function()
+        return vim.fn.maparg(key, 'n', false, true)
+      end)
+    end
+
+    local function map(key, callback)
+      vim.keymap.set('n', key, callback, { buffer = output_buf, desc = 'mine', nowait = true })
+    end
+
+    it('come back after teardown, including after a second setup', function()
+      local mine = {}
+      for _, key in ipairs({ '<Tab>', '<CR>', '<Esc>' }) do
+        mine[key] = function() end
+        map(key, mine[key])
+      end
+      vim.keymap.set('n', 'k', 'gk', { buffer = output_buf })
+
+      local dialog = new_dialog()
+      dialog:setup()
+      assert.equals('Dialog: select option', get_map('<Tab>').desc)
+      assert.is_true(Dialog.holds_key(output_buf, '<Esc>'))
+      dialog:setup()
+      dialog:teardown()
+      assert.is_false(Dialog.holds_key(output_buf, '<Esc>'))
+
+      for key, callback in pairs(mine) do
+        assert.equals(callback, get_map(key).callback, key)
+        assert.equals('mine', get_map(key).desc)
+        assert.equals(1, get_map(key).nowait)
+      end
+      assert.equals('gk', get_map('k').rhs)
+      assert.is_nil(next(get_map('j')))
+      assert.is_nil(next(get_map('1')))
+    end)
+
+    for _, order in ipairs({ 'older', 'newer' }) do
+      it('come back when overlapping dialogs close, ' .. order .. ' first', function()
+        local mine = function() end
+        map('<CR>', mine)
+        local older, newer = new_dialog(), new_dialog()
+        older:setup()
+        newer:setup()
+        local first, last = older, newer
+        if order == 'newer' then
+          first, last = newer, older
+        end
+
+        first:teardown()
+        assert.equals('Dialog: select option', get_map('<CR>').desc)
+        local selected = false
+        last._config.on_select = function()
+          selected = true
+        end
+        get_map('<CR>').callback()
+        assert.is_true(selected)
+
+        last:teardown()
+        assert.equals(mine, get_map('<CR>').callback)
+      end)
+    end
+
+    it('are left alone when remapped while the dialog is open', function()
+      map('<Esc>', function() end)
+      local dialog = new_dialog()
+      dialog:setup()
+      local newer = function() end
+      map('<Esc>', newer)
+      dialog:teardown()
+      assert.equals(newer, get_map('<Esc>').callback)
+    end)
+  end)
+
   describe('teardown with hide_input enabled', function()
     it('should show input window when auto_hide is disabled', function()
       config.ui.input.auto_hide = false

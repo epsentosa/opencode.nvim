@@ -71,6 +71,107 @@ local function release_input(dialog)
   end)
 end
 
+---@class DialogHeldKey
+---@field original table|nil Buffer mapping (maparg dict) to restore after the last dialog
+---@field holders { dialog: Dialog, callback: function, opts: vim.keymap.set.Opts }[] Newest last
+
+-- Buffer -> normalized key -> dialogs that map it. Shared because permission and
+-- question dialogs can overlap on one buffer and close in any order.
+---@type table<integer, table<string, DialogHeldKey>>
+local held_keys = {}
+
+---@param buf integer
+---@param key string
+---@return table|nil
+local function get_buffer_map(buf, key)
+  local map = vim.api.nvim_buf_call(buf, function()
+    return vim.fn.maparg(key, 'n', false, true)
+  end)
+  return map.buffer == 1 and map or nil
+end
+
+---@param holders { dialog: Dialog }[]
+---@param dialog Dialog
+---@return integer|nil
+local function find_holder(holders, dialog)
+  for i, holder in ipairs(holders) do
+    if holder.dialog == dialog then
+      return i
+    end
+  end
+end
+
+---@param dialog Dialog
+---@param buf integer
+---@param key string
+---@param callback function
+---@param opts vim.keymap.set.Opts
+local function hold_key(dialog, buf, key, callback, opts)
+  held_keys[buf] = held_keys[buf] or {}
+  local id = vim.keycode(key)
+  local held = held_keys[buf][id] or { holders = {} }
+  held_keys[buf][id] = held
+
+  local top = held.holders[#held.holders]
+  local current = get_buffer_map(buf, key)
+  if not top or not current or current.callback ~= top.callback then
+    held.original = current
+  end
+
+  local index = find_holder(held.holders, dialog)
+  if index then
+    table.remove(held.holders, index)
+  end
+  table.insert(held.holders, { dialog = dialog, callback = callback, opts = opts })
+  vim.keymap.set('n', key, callback, opts)
+end
+
+---@param dialog Dialog
+---@param buf integer
+---@param key string
+local function release_key(dialog, buf, key)
+  local id = vim.keycode(key)
+  local held = held_keys[buf] and held_keys[buf][id]
+  local index = held and find_holder(held.holders, dialog)
+  if not held or not index then
+    return
+  end
+
+  local released = table.remove(held.holders, index)
+  local top = held.holders[#held.holders]
+  if not top then
+    held_keys[buf][id] = nil
+    if next(held_keys[buf]) == nil then
+      held_keys[buf] = nil
+    end
+  end
+
+  -- Covered by a newer dialog, or remapped by someone else in the meantime
+  local current = get_buffer_map(buf, key)
+  if not current or current.callback ~= released.callback then
+    return
+  end
+
+  if top then
+    vim.keymap.set('n', key, top.callback, top.opts)
+    return
+  end
+  vim.keymap.del('n', key, { buffer = buf })
+  if held.original then
+    vim.api.nvim_buf_call(buf, function()
+      vim.fn.mapset('n', false, held.original)
+    end)
+  end
+end
+
+---Whether an open dialog currently maps `key` in `buf`
+---@param buf integer
+---@param key string
+---@return boolean
+function Dialog.holds_key(buf, key)
+  return held_keys[buf] ~= nil and held_keys[buf][vim.keycode(key)] ~= nil
+end
+
 ---Create a new dialog instance
 ---@param config DialogConfig Dialog configuration
 ---@return Dialog
@@ -454,6 +555,14 @@ function Dialog:get_option_position(index)
   return self._option_positions and self._option_positions[index]
 end
 
+---@param key string
+---@param callback function
+---@param opts vim.keymap.set.Opts
+function Dialog:_set_keymap(key, callback, opts)
+  hold_key(self, self._config.buffer, key, callback, opts)
+  table.insert(self._keymaps, key)
+end
+
 ---Set up buffer-scoped keymaps
 function Dialog:_setup_keymaps()
   self:_clear_keymaps()
@@ -470,8 +579,7 @@ function Dialog:_setup_keymaps()
     if not key or key == '' then
       return
     end
-    vim.keymap.set(
-      'n',
+    self:_set_keymap(
       key,
       function()
         self:select()
@@ -480,14 +588,12 @@ function Dialog:_setup_keymaps()
         desc = 'Dialog: select option',
       })
     )
-    table.insert(self._keymaps, key)
   end
 
   if keymaps.up then
     for _, key in ipairs(keymaps.up) do
       if key and key ~= '' then
-        vim.keymap.set(
-          'n',
+        self:_set_keymap(
           key,
           function()
             self:navigate(-1)
@@ -496,7 +602,6 @@ function Dialog:_setup_keymaps()
             desc = 'Dialog: navigate up',
           })
         )
-        table.insert(self._keymaps, key)
       end
     end
   end
@@ -504,8 +609,7 @@ function Dialog:_setup_keymaps()
   if keymaps.down then
     for _, key in ipairs(keymaps.down) do
       if key and key ~= '' then
-        vim.keymap.set(
-          'n',
+        self:_set_keymap(
           key,
           function()
             self:navigate(1)
@@ -514,7 +618,6 @@ function Dialog:_setup_keymaps()
             desc = 'Dialog: navigate down',
           })
         )
-        table.insert(self._keymaps, key)
       end
     end
   end
@@ -522,8 +625,7 @@ function Dialog:_setup_keymaps()
   if keymaps.left then
     for _, key in ipairs(keymaps.left) do
       if key and key ~= '' then
-        vim.keymap.set(
-          'n',
+        self:_set_keymap(
           key,
           function()
             self:navigate_group(-1)
@@ -532,7 +634,6 @@ function Dialog:_setup_keymaps()
             desc = 'Dialog: navigate left',
           })
         )
-        table.insert(self._keymaps, key)
       end
     end
   end
@@ -540,8 +641,7 @@ function Dialog:_setup_keymaps()
   if keymaps.right then
     for _, key in ipairs(keymaps.right) do
       if key and key ~= '' then
-        vim.keymap.set(
-          'n',
+        self:_set_keymap(
           key,
           function()
             self:navigate_group(1)
@@ -550,7 +650,6 @@ function Dialog:_setup_keymaps()
             desc = 'Dialog: navigate right',
           })
         )
-        table.insert(self._keymaps, key)
       end
     end
   end
@@ -561,10 +660,9 @@ function Dialog:_setup_keymaps()
       if not key or key == '' or key == keymaps.select then
         return
       end
-      vim.keymap.set('n', key, function()
+      self:_set_keymap(key, function()
         self:toggle()
       end, vim.tbl_extend('force', keymap_opts, { desc = 'Dialog: toggle option', nowait = true }))
-      table.insert(self._keymaps, key)
     end
     map_toggle(keymaps.toggle)
     for _, key in ipairs(keymaps.toggle_aliases or {}) do
@@ -578,8 +676,7 @@ function Dialog:_setup_keymaps()
   end
 
   if keymaps.dismiss and keymaps.dismiss ~= '' then
-    vim.keymap.set(
-      'n',
+    self:_set_keymap(
       keymaps.dismiss,
       function()
         self:dismiss()
@@ -588,7 +685,6 @@ function Dialog:_setup_keymaps()
         desc = 'Dialog: dismiss',
       })
     )
-    table.insert(self._keymaps, keymaps.dismiss)
   end
 
   if keymaps.number_shortcuts then
@@ -597,8 +693,7 @@ function Dialog:_setup_keymaps()
     local number_keymap_opts = vim.tbl_extend('force', keymap_opts, { nowait = true })
     for i = 1, math.min(option_count, 9) do
       local key = tostring(i)
-      vim.keymap.set(
-        'n',
+      self:_set_keymap(
         key,
         function()
           if not self._active or not self._config.check_focused() then
@@ -611,18 +706,20 @@ function Dialog:_setup_keymaps()
           desc = 'Dialog: select option ' .. key,
         })
       )
-      table.insert(self._keymaps, key)
     end
   end
 end
 
----Clear all buffer-scoped keymaps
+---Clear all buffer-scoped keymaps and bring back the ones they replaced
 function Dialog:_clear_keymaps()
   local buf = self._config.buffer
   if buf and vim.api.nvim_buf_is_valid(buf) then
     for _, key in ipairs(self._keymaps) do
-      pcall(vim.keymap.del, 'n', key, { buffer = buf })
+      release_key(self, buf, key)
     end
+  end
+  if buf and not vim.api.nvim_buf_is_valid(buf) then
+    held_keys[buf] = nil
   end
   self._keymaps = {}
 end
