@@ -294,6 +294,14 @@ Type `/` in the input window (insert mode) to browse commands. Built-ins:
 | `/undo` | `:Opencode undo` | Undo last action |
 | `/unshare` | `:Opencode session unshare` | Disable the share link |
 | `/variant` | `:Opencode variant` | Switch model variant |
+| `/btw [question]` | `:Opencode btw [question]` | Ask a side question; the answer opens in a float and is not added to the session (V2 only) |
+| `/fork` | `:Opencode fork_pick` | Pick a user message and fork the session from it |
+| `/export` | `:Opencode export_session` | Session transcript as markdown in a new buffer (`:w` to save) |
+| `/diff` | `:Opencode diff open` | Open the diff view |
+
+The opencode TUI's names also work: `/agents`, `/mcps`, `/variants` and
+`/effort`, `/resume` and `/continue` (= `/sessions`). The `opencode.tui` recipe
+adds `/copy`, `/find` and `/status`.
 
 User commands and skills from your OpenCode configuration also show up in the
 menu.

@@ -38,6 +38,17 @@ local definitions = {
   ['/thinking'] = { command_name = 'toggle_reasoning_output', cmd_str = 'toggle_reasoning_output' },
   ['/reasoning'] = { command_name = 'toggle_reasoning_output', cmd_str = 'toggle_reasoning_output' },
   ['/review'] = { command_name = 'review', cmd_str = 'review', args = true },
+  ['/btw'] = { command_name = 'btw', cmd_str = 'btw', args = true },
+  ['/fork'] = { command_name = 'fork_pick', cmd_str = 'fork_pick' },
+  ['/export'] = { command_name = 'export_session', cmd_str = 'export_session' },
+  ['/diff'] = { command_name = 'diff', preset_args = { 'open' }, cmd_str = 'diff open' },
+  -- Names and aliases the opencode TUI uses for the commands above
+  ['/agents'] = { command_name = 'agent', preset_args = { 'select' }, cmd_str = 'agent select' },
+  ['/mcps'] = { command_name = 'mcp', cmd_str = 'mcp' },
+  ['/variants'] = { command_name = 'variant', cmd_str = 'variant' },
+  ['/effort'] = { command_name = 'variant', cmd_str = 'variant' },
+  ['/resume'] = { command_name = 'session', preset_args = { 'select' }, cmd_str = 'session select' },
+  ['/continue'] = { command_name = 'session', preset_args = { 'select' }, cmd_str = 'session select' },
 }
 
 ---@return table<string, OpencodeBuiltinSlashCommand>

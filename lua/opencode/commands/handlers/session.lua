@@ -644,11 +644,13 @@ function M.actions.redo()
   end)
 end
 
-function M.actions.timeline()
+---User messages of the active session, oldest first, without compaction summaries.
+---@return OpencodeMessage[]|nil
+local function timeline_entries()
   local observation = state.session.active_observation()
   if not observation then
     vim.notify('No active session', vim.log.levels.WARN)
-    return
+    return nil
   end
   local observed = observation:read()
   local user_entries = {}
@@ -663,14 +665,137 @@ function M.actions.timeline()
 
   if #user_entries == 0 then
     vim.notify('No user messages in the current session', vim.log.levels.WARN)
+    return nil
+  end
+  return user_entries
+end
+
+function M.actions.timeline()
+  local user_entries = timeline_entries()
+  if not user_entries then
     return
   end
-
-  local timeline_picker = require('opencode.ui.timeline_picker')
-  timeline_picker.pick(user_entries, function(selected_entry)
+  require('opencode.ui.timeline_picker').pick(user_entries, function(selected_entry)
     if selected_entry then
       require('opencode.ui.navigation').goto_message_by_id(selected_entry.id)
     end
+  end)
+end
+
+---Pick the user message to fork from, like the opencode TUI's /fork dialog.
+function M.actions.fork_pick()
+  local user_entries = timeline_entries()
+  if not user_entries then
+    return
+  end
+  require('opencode.ui.timeline_picker').pick(user_entries, function(selected_entry)
+    if selected_entry then
+      M.actions.fork_session(selected_entry.id)
+    end
+  end, { title = 'Fork from message' })
+end
+
+-- Same instructions as the opencode TUI's /btw: generate exposes the session's
+-- tools but runs no tool loop, so a tool call would surface as an empty answer.
+local BTW_INSTRUCTIONS = table.concat({
+  'The user is asking a quick side question about the conversation so far.',
+  'Answer directly and concisely in markdown from what you already know.',
+  'Do not call any tools and do not take any actions.',
+}, ' ')
+
+---One-shot side question answered from the session's context, without adding
+---anything to the conversation.
+---@param question? string
+function M.actions.btw(question)
+  return with_active_session('No active session to ask about', function(_, _, session_fact, connection)
+    if connection.protocol ~= 'v2' then
+      vim.notify('/btw needs an OpenCode 2 server', vim.log.levels.WARN)
+      return
+    end
+    ---@cast connection OpencodeV2Connection
+
+    ---@param text string|nil
+    local function ask(text)
+      text = vim.trim(text or '')
+      if text == '' then
+        return
+      end
+      vim.notify('/btw: thinking…', vim.log.levels.INFO)
+      connection.operations
+        .generate_session(connection, session_fact.id, BTW_INSTRUCTIONS .. '\n\n' .. text)
+        :and_then(function(generation)
+          vim.schedule(function()
+            local answer = vim.trim(generation.text)
+            if answer == '' then
+              vim.notify('/btw: no answer received', vim.log.levels.WARN)
+              return
+            end
+            require('opencode.ui.btw_answer').show(text, answer)
+          end)
+        end)
+        :catch(function(err)
+          notify_error('Failed to answer /btw: ', err)
+        end)
+    end
+
+    if question and vim.trim(question) ~= '' then
+      return ask(question)
+    end
+    vim.ui.input({ prompt = '/btw ' }, ask)
+  end)
+end
+
+---@param entry OpencodeMessage
+---@return string[]
+local function transcript_sections(entry)
+  local sections = {}
+  for _, part in ipairs(entry.content or {}) do
+    if part.kind == 'text' and not part.synthetic and not part.ignored and type(part.text) == 'string' then
+      local text = vim.trim(part.text)
+      if text ~= '' then
+        sections[#sections + 1] = text
+      end
+    elseif part.kind == 'tool' and type(part.name) == 'string' then
+      local title = type(part.title) == 'string' and part.title ~= '' and (': ' .. part.title) or ''
+      sections[#sections + 1] = '_Tool `' .. part.name .. '`' .. title .. '_'
+    elseif part.kind == 'compaction' and type(part.summary) == 'string' and vim.trim(part.summary) ~= '' then
+      sections[#sections + 1] = vim.trim(part.summary)
+    end
+  end
+  return sections
+end
+
+local TRANSCRIPT_HEADINGS = { user = 'User', assistant = 'Assistant', compaction = 'Summary' }
+
+---Session transcript as markdown in a new buffer in the code window, like the
+---opencode TUI's /export; :w saves it wherever you want.
+function M.actions.export_session()
+  return with_active_session('No active session to export', function(_, observation, session_fact)
+    local observed = observation:read()
+    local lines = { '# ' .. (session_fact.title or session_fact.id), '' }
+    for _, id in ipairs(observed.entry_order) do
+      local entry = observed.entries_by_id[id]
+      local heading = entry and TRANSCRIPT_HEADINGS[entry.kind]
+      local sections = heading and transcript_sections(entry) or {}
+      if #sections > 0 then
+        vim.list_extend(lines, { '## ' .. heading, '' })
+        for _, section in ipairs(sections) do
+          vim.list_extend(lines, vim.split(section, '\n', { plain = true }))
+          lines[#lines + 1] = ''
+        end
+        vim.list_extend(lines, { '---', '' })
+      end
+    end
+
+    ui.return_to_last_code_win()
+    if ui.is_opencode_window(vim.api.nvim_get_current_win()) then
+      vim.cmd.tabnew()
+    end
+    local buf = vim.api.nvim_create_buf(true, false)
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+    vim.bo[buf].filetype = 'markdown'
+    vim.api.nvim_win_set_buf(0, buf)
+    vim.notify('Session exported to a new buffer (:w <file> to save)', vim.log.levels.INFO)
   end)
 end
 
@@ -902,6 +1027,22 @@ M.command_defs = {
     execute = function(args)
       return M.actions.fork_session(args[1], args[2])
     end,
+  },
+  fork_pick = {
+    desc = 'Pick a user message and fork the session from it',
+    hook_key = 'session',
+    execute = M.actions.fork_pick,
+  },
+  btw = {
+    desc = "Ask a side question answered from the session's context, without adding to the conversation",
+    nargs = '*',
+    execute = function(args)
+      return M.actions.btw(table.concat(args, ' '))
+    end,
+  },
+  export_session = {
+    desc = 'Export the session transcript as markdown to a new buffer',
+    execute = M.actions.export_session,
   },
   redo = {
     desc = 'Redo last action',

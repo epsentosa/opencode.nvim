@@ -151,6 +151,37 @@ describe('V2 protocol operations', function()
     assert.equals(operations.revert_message, connection.operations.revert_message)
   end)
 
+  it('generates a transient answer from the session context', function()
+    local call
+    transport.request = function(_, request)
+      call = request
+      return Promise.new():resolve({
+        status = 200,
+        body = vim.json.encode({ data = { text = 'the answer', tokens = {}, cost = 0 } }),
+      })
+    end
+
+    local generation = operations.generate_session(ready_connection(), 'ses-1', 'what was the bug?'):wait()
+
+    assert.equals('the answer', generation.text)
+    assert.equals('POST', call.method)
+    assert.equals('/api/session/ses-1/generate', call.path)
+    assert.same({ prompt = 'what was the bug?' }, vim.json.decode(call.body))
+  end)
+
+  it('rejects a generation without text', function()
+    transport.request = function()
+      return Promise.new():resolve({ status = 200, body = vim.json.encode({ data = {} }) })
+    end
+
+    local ok, err = pcall(function()
+      return operations.generate_session(ready_connection(), 'ses-1', 'q'):wait()
+    end)
+
+    assert.is_false(ok)
+    assert.matches('invalid generation', tostring(err))
+  end)
+
   it('normalizes MCP server names, nested statuses, and errors for the picker', function()
     transport.request = function()
       return Promise.new():resolve({

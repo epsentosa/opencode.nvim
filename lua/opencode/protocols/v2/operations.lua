@@ -307,6 +307,24 @@ function M.summarize_session(connection, session_id)
   end)
 end
 
+---Transient answer from the session's context; the server does not add it to
+---the session history (its tokens and cost still count toward the session).
+---@param connection OpencodeV2Connection
+---@param session_id string
+---@param prompt string
+---@return Promise<OpencodeV2Generation>
+function M.generate_session(connection, session_id, prompt)
+  return json_request(connection, 'V2 generate_session', 'POST', '/api/session/' .. session_id .. '/generate', nil, {
+    prompt = prompt,
+  }):and_then(function(value)
+    local generation = unwrap_data('V2 generate_session', value)
+    if type(generation) ~= 'table' or type(generation.text) ~= 'string' then
+      error('V2 generate_session returned an invalid generation', 0)
+    end
+    return generation
+  end)
+end
+
 ---@param connection OpencodeV2Connection
 function M.fork_session(connection, session_id, _location, input, _path_map, reverse_path_map)
   local message_id = input and input.messageID
@@ -907,6 +925,7 @@ M.contract = {
   { 'POST', '/api/session/{sessionID}/compact' },
   { 'POST', '/api/session/{sessionID}/form/{formID}/reply' },
   { 'POST', '/api/session/{sessionID}/fork' },
+  { 'POST', '/api/session/{sessionID}/generate' },
   { 'POST', '/api/session/{sessionID}/interrupt' },
   { 'POST', '/api/session/{sessionID}/model' },
   { 'POST', '/api/session/{sessionID}/permission/{requestID}/reply' },

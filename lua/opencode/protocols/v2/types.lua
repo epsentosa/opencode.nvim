@@ -15,6 +15,11 @@
 ---@class OpencodeV2Admission
 ---@field id string
 
+---@class OpencodeV2Generation
+---@field text string
+---@field tokens? table
+---@field cost? number
+
 ---@class OpencodeV2Children
 ---@field by_id table<string, table|nil>
 ---@field order string[]
@@ -63,6 +68,7 @@
 ---@field share_session fun(): never
 ---@field unshare_session fun(): never
 ---@field summarize_session fun(connection: OpencodeV2Connection, session_id: string): Promise<OpencodeV2Admission>
+---@field generate_session fun(connection: OpencodeV2Connection, session_id: string, prompt: string): Promise<OpencodeV2Generation>
 ---@field fork_session fun(connection: OpencodeV2Connection, session_id: string, location?: OpencodeLocation, input?: {messageID?: string}, path_map?: OpencodeV2PathMap, reverse_path_map?: OpencodeV2PathMap): Promise<table>
 ---@field revert_message fun(connection: OpencodeV2Connection, session_id: string, location: OpencodeLocation?, input: {messageID: string}, path_map?: OpencodeV2PathMap, reverse_path_map?: OpencodeV2PathMap): Promise<SessionRevertInfo>
 ---@field unrevert_messages fun(connection: OpencodeV2Connection, session_id: string): Promise<boolean>

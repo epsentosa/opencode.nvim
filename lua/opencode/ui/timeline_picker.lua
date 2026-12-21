@@ -33,8 +33,9 @@ end
 
 ---@param messages table[]
 ---@param callback fun(entry: table|nil)
+---@param opts? {title?: string}
 ---@return boolean
-function M.pick(messages, callback)
+function M.pick(messages, callback, opts)
   local keymap = config.keymap.timeline_picker
   local actions = {
     undo = {
@@ -56,7 +57,7 @@ function M.pick(messages, callback)
     format_fn = format_message_item,
     actions = actions,
     callback = callback,
-    title = 'Timeline',
+    title = opts and opts.title or 'Timeline',
     width = config.ui.picker_width,
     layout_opts = config.ui.picker,
   })
