@@ -187,6 +187,29 @@ function M.has_completion_engine()
   return false
 end
 
+--- nvim-cmp (since hrsh7th/nvim-cmp@2ffe79f) ignores the first TextChangedI
+--- after InsertEnter or a line change, so a trigger typed at the start of a
+--- line (`@agent`, `/skill`) opens no menu. Open it once the trigger lands.
+---@param buf integer
+---@param trigger string
+function M.open_after_trigger(buf, trigger)
+  local cmp_ok, cmp = pcall(require, 'cmp')
+  if not cmp_ok then
+    return
+  end
+  vim.api.nvim_create_autocmd('TextChangedI', {
+    buffer = buf,
+    once = true,
+    callback = function()
+      local col = vim.api.nvim_win_get_cursor(0)[2]
+      local before = vim.api.nvim_get_current_line():sub(1, col)
+      if vim.endswith(before, trigger) and not cmp.visible() then
+        cmp.complete()
+      end
+    end,
+  })
+end
+
 --- Check if the completion menu is currently visible.
 --- Engines that use the native PUM (mini.completion, vim built-in) are
 --- covered by the pumvisible() fallback at the end.

@@ -386,6 +386,7 @@ end)
 local function trigger_input_key(key_fn)
   local char = config.get_key_for_function('input_window', key_fn)
   ui.focus_input({ restore_position = false, start_insert = true })
+  require('opencode.ui.completion').open_after_trigger(state.windows.input_buf, char)
   nvim.nvim_feedkeys(nvim.nvim_replace_termcodes(char, true, false, true), 'n', false)
 end
 

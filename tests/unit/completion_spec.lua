@@ -179,4 +179,55 @@ describe('opencode.ui.completion', function()
       assert.are.equal(5, #sources)
     end)
   end)
+
+  describe('open_after_trigger', function()
+    local buf, calls, visible
+
+    before_each(function()
+      calls, visible = 0, false
+      package.loaded['cmp'] = {
+        visible = function()
+          return visible
+        end,
+        complete = function()
+          calls = calls + 1
+        end,
+      }
+      buf = vim.api.nvim_create_buf(false, true)
+      vim.api.nvim_set_current_buf(buf)
+      -- Lets the cursor sit after the last char, as in insert mode
+      vim.wo.virtualedit = 'onemore'
+    end)
+
+    after_each(function()
+      package.loaded['cmp'] = nil
+      vim.api.nvim_buf_delete(buf, { force = true })
+    end)
+
+    local function type_line(line)
+      vim.api.nvim_buf_set_lines(buf, 0, -1, false, { line })
+      vim.api.nvim_win_set_cursor(0, { 1, #line })
+      vim.api.nvim_exec_autocmds('TextChangedI', { buffer = buf })
+    end
+
+    it('opens nvim-cmp when the trigger starts the line', function()
+      completion.open_after_trigger(buf, '@')
+      type_line('@')
+      assert.are.equal(1, calls)
+    end)
+
+    it('leaves an already visible menu alone', function()
+      visible = true
+      completion.open_after_trigger(buf, '/')
+      type_line('/')
+      assert.are.equal(0, calls)
+    end)
+
+    it('fires once and ignores text without the trigger', function()
+      completion.open_after_trigger(buf, '@')
+      type_line('x')
+      type_line('@')
+      assert.are.equal(0, calls)
+    end)
+  end)
 end)
