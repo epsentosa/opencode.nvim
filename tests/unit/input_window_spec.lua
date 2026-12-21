@@ -722,6 +722,47 @@ describe('input_window', function()
     end)
   end)
 
+  describe('indentation', function()
+    local input_buf, input_win
+    local saved = {}
+
+    before_each(function()
+      for _, opt in ipairs({ 'autoindent', 'smartindent', 'cindent' }) do
+        saved[opt] = vim.go[opt]
+        vim.go[opt] = true
+      end
+      input_buf = vim.api.nvim_create_buf(false, true)
+      input_win = vim.api.nvim_open_win(input_buf, true, {
+        relative = 'editor',
+        width = 60,
+        height = 5,
+        row = 0,
+        col = 0,
+      })
+      state.ui.set_windows({ input_buf = input_buf, input_win = input_win, position = 'current' })
+    end)
+
+    after_each(function()
+      pcall(vim.api.nvim_win_close, input_win, true)
+      pcall(vim.api.nvim_buf_delete, input_buf, { force = true })
+      state.ui.clear_windows()
+      state.ui.set_input_content({})
+      for opt, value in pairs(saved) do
+        vim.go[opt] = value
+      end
+    end)
+
+    it('does not indent new lines after words like "for" with global smartindent', function()
+      input_window.setup(state.windows)
+
+      vim.api.nvim_buf_set_lines(input_buf, 0, -1, false, { 'for example fix this {' })
+      vim.api.nvim_win_set_cursor(input_win, { 1, 0 })
+      vim.cmd('normal! ox')
+
+      assert.are.same({ 'for example fix this {', 'x' }, vim.api.nvim_buf_get_lines(input_buf, 0, -1, false))
+    end)
+  end)
+
   describe('_hide focus', function()
     local editor_win, input_win, output_win, input_buf, output_buf
 

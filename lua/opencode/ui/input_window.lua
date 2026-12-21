@@ -258,6 +258,12 @@ function M.setup(windows)
   window_options.set_buffer_option('bufhidden', 'hide', windows.input_buf)
   window_options.set_buffer_option('buflisted', false, windows.input_buf)
   window_options.set_buffer_option('swapfile', false, windows.input_buf)
+  -- A prompt is prose, not code: a global 'smartindent'/'cindent' would indent
+  -- the next line after words like "for"/"if"/"do" or a trailing "{".
+  window_options.set_buffer_option('autoindent', false, windows.input_buf)
+  window_options.set_buffer_option('smartindent', false, windows.input_buf)
+  window_options.set_buffer_option('cindent', false, windows.input_buf)
+  window_options.set_buffer_option('indentexpr', '', windows.input_buf)
 
   M.apply_win_options(windows.input_win)
 
