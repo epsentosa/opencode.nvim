@@ -76,9 +76,15 @@ local function image_paths(text)
     return nil
   end
   for n, p in ipairs(paths) do
-    p = vim.fn.expand(p)
+    -- Extension first, so ordinary text (JSON, code) bails out right away.
+    -- vim.fs.normalize only expands ~ and $ENV; vim.fn.expand would also
+    -- interpret {}, %, #, <cfile>, ... and throw (E220) on JSON.
     local ext = vim.fn.fnamemodify(p, ':e'):lower()
-    if not IMAGE_EXT[ext] or vim.fn.filereadable(p) ~= 1 then
+    if not IMAGE_EXT[ext] then
+      return nil
+    end
+    p = vim.fs.normalize(p)
+    if vim.fn.filereadable(p) ~= 1 then
       return nil
     end
     paths[n] = p
@@ -130,8 +136,9 @@ function M.setup()
     -- Only single-chunk pastes (a drop is never streamed in parts)
     local windows = phase == -1 and opencode_windows(vim.api.nvim_get_current_buf())
     if windows then
-      local paths = image_paths(table.concat(lines, '\n'))
-      if paths then
+      -- Never let the drop detection break a normal paste
+      local ok, paths = pcall(image_paths, table.concat(lines, '\n'))
+      if ok and paths then
         -- Dropped on the (read-only) output window: attach in the input window
         if vim.api.nvim_get_current_buf() ~= windows.input_buf then
           if not (windows.input_win and vim.api.nvim_win_is_valid(windows.input_win)) then
