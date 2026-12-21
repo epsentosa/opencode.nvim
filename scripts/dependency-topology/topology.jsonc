@@ -130,6 +130,7 @@
         "opencode.ui.context_bar",         // context display bar
         "opencode.ui.reference_picker",    // reference browser
         "opencode.ui.mention",             // @mention UI
+        "opencode.ui.btw_answer",          // /btw side answer float
         "opencode.ui.file_picker",         // file browser
         "opencode.ui.picker",              // generic picker
         "opencode.ui.session_picker",      // history browser/picker presentation; actions use session services
