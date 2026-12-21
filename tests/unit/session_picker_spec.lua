@@ -255,6 +255,7 @@ describe('opencode.ui.session_picker', function()
   describe('delete action – session switch on ancestor deletion', function()
     local original
     local switch_stub
+    local select_stub
     local connection
 
     local root_session = { id = 'root', parentID = nil, title = 'Root', time = { updated = '2024-01-01' } }
@@ -279,7 +280,10 @@ describe('opencode.ui.session_picker', function()
         return Promise.new():resolve({ root_session, other_root, child_session, grandchild_session })
       end)
 
-      switch_stub = stub(require('opencode.services.session_runtime'), 'select_session').invokes(function(_id)
+      switch_stub = stub(session_runtime, 'switch_session').invokes(function(_id)
+        return Promise.new():resolve(true)
+      end)
+      select_stub = stub(session_runtime, 'select_session').invokes(function(_id)
         return Promise.new():resolve(true)
       end)
     end)
@@ -289,9 +293,8 @@ describe('opencode.ui.session_picker', function()
       if session_runtime.list_sessions_by_scope.revert then
         session_runtime.list_sessions_by_scope:revert()
       end
-      if require('opencode.services.session_runtime').select_session.revert then
-        require('opencode.services.session_runtime').select_session:revert()
-      end
+      switch_stub:revert()
+      select_stub:revert()
     end)
 
     local function picker_actions()
@@ -424,6 +427,28 @@ describe('opencode.ui.session_picker', function()
       assert.stub(switch_stub).was_called()
       local called_with = switch_stub.calls[1].vals[1]
       assert.equals('other-root', called_with.id)
+    end)
+
+    it('swaps the deleted active session in place without focusing the panel', function()
+      run_delete(root_session, { root_session, other_root }, root_session)
+
+      assert.stub(switch_stub).was_called(1)
+      assert.equals('other-root', switch_stub.calls[1].vals[1].id)
+      assert.stub(select_stub).was_not_called()
+    end)
+
+    it('skips candidates already open in another tab', function()
+      local session_tabs = require('opencode.state.session_tabs')
+      local owner = stub(session_tabs, 'owner_of').invokes(function(id)
+        return id == 'other-root' and { id = 'other-tab' } or nil
+      end)
+      local third = { id = 'third', title = 'Third', time = { updated = '2024-01-01' } }
+      local ok, err = pcall(run_delete, root_session, { root_session, other_root, third }, root_session)
+      owner:revert()
+
+      assert.is_true(ok, tostring(err))
+      assert.stub(switch_stub).was_called(1)
+      assert.equals('third', switch_stub.calls[1].vals[1].id)
     end)
 
     it('does NOT switch session when an unrelated root is deleted', function()

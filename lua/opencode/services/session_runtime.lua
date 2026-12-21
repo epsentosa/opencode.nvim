@@ -905,12 +905,15 @@ M.delete_sessions = Promise.async(function(sessions_to_delete, candidates, on_de
   end
 
   if deleting_current then
+    -- Swap the session in place: select_session would focus the panel (closing
+    -- a picker that triggered the delete) or switch to another tab that already
+    -- owns the candidate, rebuilding the panel windows.
     local remaining = vim.tbl_filter(function(item)
-      return not to_delete_ids[item.id]
+      return not to_delete_ids[item.id] and not session_tabs.owner_of(item.id)
     end, candidates)
 
     if #remaining > 0 then
-      M.select_session(remaining[1]):await()
+      M.switch_session(remaining[1]):await()
     else
       vim.notify('deleting current session, creating new session')
       state.model.clear()

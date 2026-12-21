@@ -40,8 +40,9 @@ local function session_ids(selected)
   return ids
 end
 
---- The plugin's delete switches away from a deleted session but never closes
---- the session tab still holding it, which leaves a stale tab. Close those.
+--- The plugin's delete swaps the current tab away from a deleted session but
+--- never closes background tabs still holding one, which leaves stale tabs.
+--- Close those; they are never the active tab, so the panel stays as it is.
 function M.close_stale_tabs(ids)
   local tabs = require('opencode.state.session_tabs')
   local runtime = require('opencode.services.session_runtime')
