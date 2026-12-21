@@ -121,6 +121,16 @@ for i = 1, 10 do
   table.insert(M.leader, { key, 'session.tab.' .. i, api('select_session_tab', i), 'Session tab ' .. i })
 end
 
+-- Slash commands the opencode TUI has that need these TUI-only helpers;
+-- registered by opencode.tui. The palette already lists them under their own
+-- titles, so it skips these names. Typed from the input window, /copy takes the
+-- last message (the cursor isn't in the output).
+M.slash = {
+  copy = { desc = 'Copy the message under the cursor, else the last one', fn = copy },
+  find = { desc = 'Find in session (/ search in the output)', fn = find },
+  status = { desc = 'View status (toggle sidebar)', fn = sidebar },
+}
+
 -- Other panel keys, mapped by opencode.tui; listed here so the palette can show
 -- them. panel.toggle is whatever the user mapped to "toggle" (editor keymap).
 M.other = {

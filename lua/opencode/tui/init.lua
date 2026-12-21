@@ -173,10 +173,28 @@ local function setup_new_command()
   end
 end
 
+-- /copy, /find, /status like the TUI. A name the user registered first wins.
+local function setup_slash_commands()
+  local registry = require('opencode.services.slash_registry')
+  local registered = registry.list()
+  for name, def in pairs(keys.slash) do
+    if not registered[name] then
+      registry.register({
+        name = name,
+        desc = def.desc,
+        fn = function()
+          def.fn()
+        end,
+      })
+    end
+  end
+end
+
 function M.setup()
   setup_hooks()
   setup_esc_keys()
   setup_new_command()
+  setup_slash_commands()
   require('opencode.tui.summary').setup()
   require('opencode.tui.model').setup()
   require('opencode.tui.picker').setup()

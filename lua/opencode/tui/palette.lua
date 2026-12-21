@@ -72,8 +72,11 @@ local catalog = {
   { group = 'Session', title = 'Session timeline', id = 'session.timeline', run = slash('/timeline') },
   { group = 'Session', title = 'Undo message', id = 'session.undo', run = slash('/undo') },
   { group = 'Session', title = 'Redo message', id = 'session.redo', run = slash('/redo') },
+  { group = 'Session', title = 'Ask a side question', slash = '/btw', args = true },
   { group = 'Session', title = 'Copy message', id = 'messages.copy' },
   { group = 'Session', title = 'Find in session', id = 'session.find' },
+  { group = 'Session', title = 'Fork session', run = slash('/fork') },
+  { group = 'Session', title = 'Export session transcript', run = slash('/export') },
   { group = 'Session', title = 'Compact session', id = 'session.compact', run = slash('/compact') },
   { group = 'Session', title = 'Share session', run = slash('/share') },
   { group = 'Session', title = 'Unshare session', run = slash('/unshare') },
@@ -150,7 +153,7 @@ local function build(result)
     local extra, seen = {}, {}
     for _, cmd in ipairs(commands) do
       local name = cmd.slash_cmd
-      if name and not builtin[name] and not seen[name] then
+      if name and not builtin[name] and not seen[name] and not keys.slash[name:sub(2)] then
         seen[name] = true
         table.insert(extra, {
           group = skills[name] and 'Skills' or 'Commands',
