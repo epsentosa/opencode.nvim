@@ -20,6 +20,7 @@
 local M = {}
 
 local keys = require('opencode.tui.keys')
+local features = require('opencode.tui.features')
 
 local ns = vim.api.nvim_create_namespace('opencode-tui-palette')
 
@@ -49,7 +50,9 @@ local function sidebar()
 end
 
 -- Built-in entries in TUI order. `id` links an entry to its keys
--- (opencode.tui.keys); `args` = takes arguments (prefills "/name " instead).
+-- (opencode.tui.keys); `args` = takes arguments (prefills "/name " instead);
+-- `feature` = switch that hides it (opencode.tui.features); `cmd` = slash command
+-- that hides it when the server doesn't support it.
 local catalog = {
   { group = 'Suggested', title = 'Switch session', id = 'session.list', run = slash('/sessions') },
   { group = 'Suggested', title = 'Switch model', id = 'model.list', run = slash('/models') },
@@ -57,11 +60,12 @@ local catalog = {
   { group = 'VCS', title = 'Open diff viewer', run = api('diff_open') },
   { group = 'VCS', title = 'Review changes', slash = '/review', args = true },
 
-  { group = 'System', title = 'View status', id = 'status', run = sidebar },
-  { group = 'System', title = 'Toggle sidebar', id = 'sidebar.toggle', run = sidebar },
+  { group = 'System', title = 'View status', id = 'status', run = sidebar, feature = 'sidebar' },
+  { group = 'System', title = 'Toggle sidebar', id = 'sidebar.toggle', run = sidebar, feature = 'sidebar' },
   { group = 'System', title = 'Toggle tool output', run = api('toggle_tool_output') },
   { group = 'System', title = 'Toggle thinking', run = slash('/thinking') },
   { group = 'System', title = 'Redraw output', id = 'output.redraw' },
+  { group = 'System', title = 'Reload configuration', run = api('reload_config'), feature = 'reload' },
   { group = 'System', title = 'Help', run = slash('/help') },
   { group = 'System', title = 'Toggle panel', id = 'panel.toggle', run = api('toggle') },
   { group = 'System', title = 'Close panel', id = 'panel.close', run = api('close') },
@@ -74,12 +78,21 @@ local catalog = {
   { group = 'Session', title = 'Redo message', id = 'session.redo', run = slash('/redo') },
   { group = 'Session', title = 'Ask a side question', slash = '/btw', args = true },
   { group = 'Session', title = 'Copy message', id = 'messages.copy' },
+  { group = 'Session', title = 'Copy session transcript', run = api('copy_transcript'), feature = 'copy_session' },
+  { group = 'Session', title = 'Copy session ID', run = api('copy_session_id'), feature = 'copy_session' },
   { group = 'Session', title = 'Find in session', id = 'session.find' },
   { group = 'Session', title = 'Fork session', run = slash('/fork') },
   { group = 'Session', title = 'Export session transcript', run = slash('/export') },
   { group = 'Session', title = 'Compact session', id = 'session.compact', run = slash('/compact') },
-  { group = 'Session', title = 'Share session', run = slash('/share') },
-  { group = 'Session', title = 'Unshare session', run = slash('/unshare') },
+  { group = 'Session', title = 'Share session', run = slash('/share'), cmd = '/share' },
+  { group = 'Session', title = 'Unshare session', run = slash('/unshare'), cmd = '/unshare' },
+  {
+    group = 'Session',
+    title = 'Background running tools',
+    id = 'session.background',
+    run = api('background_tools'),
+    feature = 'background',
+  },
   { group = 'Session', title = 'Select child session', run = slash('/child-sessions') },
   { group = 'Session', title = 'Next tab', id = 'session.tab.next', run = api('next_session_tab') },
   { group = 'Session', title = 'Previous tab', id = 'session.tab.previous', run = api('prev_session_tab') },
@@ -87,6 +100,14 @@ local catalog = {
   { group = 'Session', title = 'Code references', run = slash('/references') },
   { group = 'Session', title = 'Create/update AGENTS.md', run = slash('/agents_init') },
 
+  { group = 'Prompt', title = 'Queue prompt', id = 'prompt.queue', run = api('queue_input_prompt'), feature = 'queue' },
+  {
+    group = 'Prompt',
+    title = 'Queued prompts',
+    id = 'session.queued_prompts',
+    run = api('queued_prompts'),
+    feature = 'queue',
+  },
   { group = 'Prompt', title = 'Prompt history', run = slash('/history') },
   { group = 'Prompt', title = 'Paste image', run = api('paste_image') },
   { group = 'Prompt', title = 'Clear mentioned files', run = slash('/clear_files') },
@@ -99,6 +120,20 @@ local catalog = {
   { group = 'Agent', title = 'Switch agent', id = 'agent.list', run = slash('/agent') },
   { group = 'Agent', title = 'Agent cycle', id = 'agent.cycle', run = api('switch_mode') },
   { group = 'Agent', title = 'Switch model', id = 'model.list', run = slash('/models') },
+  {
+    group = 'Agent',
+    title = 'Model cycle',
+    id = 'model.cycle_recent',
+    run = api('next_recent_model'),
+    feature = 'recent_models',
+  },
+  {
+    group = 'Agent',
+    title = 'Model cycle reverse',
+    id = 'model.cycle_recent_reverse',
+    run = api('prev_recent_model'),
+    feature = 'recent_models',
+  },
   { group = 'Agent', title = 'Variant cycle', id = 'variant.cycle', run = api('cycle_variant') },
   { group = 'Agent', title = 'Switch model variant', run = slash('/variant') },
   { group = 'Agent', title = 'MCP servers', run = slash('/mcp') },
@@ -139,11 +174,14 @@ end
 --- Catalog + skills and user commands from the server, in display order.
 local function build(result)
   local items = {}
+  local is_supported = require('opencode.commands.slash').is_supported
   for _, e in ipairs(catalog) do
-    local it = vim.deepcopy(e)
-    it.run = e.run or (e.id and leader_fn(e.id))
-    it.keys = e.id and table.concat(keys.keys_for(e.id), ', ') or ''
-    table.insert(items, it)
+    if features.allows(e.feature) and (not e.cmd or is_supported(e.cmd)) then
+      local it = vim.deepcopy(e)
+      it.run = e.run or (e.id and leader_fn(e.id))
+      it.keys = e.id and table.concat(keys.keys_for(e.id), ', ') or ''
+      table.insert(items, it)
+    end
   end
 
   local commands = result and result.commands

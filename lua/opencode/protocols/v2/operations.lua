@@ -236,6 +236,57 @@ function M.list_inbox(connection, session_id, reverse_path_map)
   )
 end
 
+---Cancel an input the agent has not received yet; delivered items are a no-op.
+---@param connection OpencodeV2Connection
+---@param session_id string
+---@param inbox_id string
+---@return Promise<boolean>
+function M.cancel_inbox(connection, session_id, inbox_id)
+  return empty_request(connection, 'V2 cancel_inbox', 'DELETE', '/api/session/' .. session_id .. '/inbox/' .. inbox_id)
+end
+
+---@param connection OpencodeV2Connection
+---@param session_id string
+---@param inbox_id string
+---@param delivery 'steer'|'queue'
+---@return Promise<boolean>
+function M.update_inbox(connection, session_id, inbox_id, delivery)
+  return empty_request(
+    connection,
+    'V2 update_inbox',
+    'PATCH',
+    '/api/session/' .. session_id .. '/inbox/' .. inbox_id,
+    { delivery = delivery }
+  )
+end
+
+---Run one command in the session's working directory; resolves once it exits.
+---The command and its output become part of the session.
+---@param connection OpencodeV2Connection
+---@param session_id string
+---@param command string
+---@return Promise<boolean>
+function M.run_shell(connection, session_id, command)
+  return empty_request(connection, 'V2 run_shell', 'POST', '/api/session/' .. session_id .. '/shell', {
+    command = command,
+  })
+end
+
+---Move the session's running tools to the background; a no-op when idle.
+---@param connection OpencodeV2Connection
+---@param session_id string
+---@return Promise<boolean>
+function M.background_session(connection, session_id)
+  return empty_request(connection, 'V2 background_session', 'POST', '/api/session/' .. session_id .. '/background')
+end
+
+---Rebuild every location loaded by the server, not just this project's.
+---@param connection OpencodeV2Connection
+---@return Promise<boolean>
+function M.reload_locations(connection)
+  return empty_request(connection, 'V2 reload_locations', 'POST', '/api/location/reload')
+end
+
 ---@param connection OpencodeV2Connection
 ---@param selected? OpencodeSessionSelection
 function M.create_session(connection, location, input, path_map, reverse_path_map, selected)
@@ -470,7 +521,7 @@ local function prompt_body(input, path_map)
   -- payloads render as raw JSON to humans. The "editor-context:" name prefix
   -- lets the reading side map attachments back onto the same contract entry
   -- V1 produces.
-  local body = { id = input.id, files = {} }
+  local body = { id = input.id, delivery = input.delivery, files = {} }
   for _, item in ipairs(input.context) do
     local source = item.source
     local name = 'editor-context:' .. source.kind
@@ -914,13 +965,17 @@ M.contract = {
   { 'GET', '/api/vcs/status' },
   { 'DELETE', '/api/session/{sessionID}' },
   { 'DELETE', '/api/session/{sessionID}/form/{formID}' },
+  { 'DELETE', '/api/session/{sessionID}/inbox/{inboxID}' },
   { 'DELETE', '/api/session/{sessionID}/revert' },
   { 'PATCH', '/api/session/{sessionID}' },
+  { 'PATCH', '/api/session/{sessionID}/inbox/{inboxID}' },
   { 'POST', '/api/experimental/mcp/{server}/connect' },
   { 'POST', '/api/experimental/mcp/{server}/disconnect' },
   { 'POST', '/api/experimental/session/{sessionID}/skill' },
+  { 'POST', '/api/location/reload' },
   { 'POST', '/api/session' },
   { 'POST', '/api/session/{sessionID}/agent' },
+  { 'POST', '/api/session/{sessionID}/background' },
   { 'POST', '/api/session/{sessionID}/command' },
   { 'POST', '/api/session/{sessionID}/compact' },
   { 'POST', '/api/session/{sessionID}/form/{formID}/reply' },
@@ -931,6 +986,7 @@ M.contract = {
   { 'POST', '/api/session/{sessionID}/permission/{requestID}/reply' },
   { 'POST', '/api/session/{sessionID}/prompt' },
   { 'POST', '/api/session/{sessionID}/revert/stage' },
+  { 'POST', '/api/session/{sessionID}/shell' },
 }
 
 return M

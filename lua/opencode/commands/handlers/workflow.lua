@@ -326,7 +326,30 @@ local function execute_shell_command(command)
   end)
 end
 
-M.actions.submit_input_prompt = Promise.async(function()
+---@param command string
+---@param restore_unsent fun()
+local function run_session_shell(command, restore_unsent)
+  if command == '' then
+    return
+  end
+  history.write('!' .. command)
+  require('opencode.services.messaging')
+    .run_shell(command)
+    :and_then(function(started)
+      if not started then
+        restore_unsent()
+      end
+    end)
+    :catch(function(err)
+      vim.schedule(function()
+        restore_unsent()
+        vim.notify('Failed to run shell command: ' .. tostring(err), vim.log.levels.ERROR)
+      end)
+    end)
+end
+
+---@param send_opts? SendMessageOpts Applied to prompts; commands ignore them
+local submit_input = Promise.async(function(send_opts)
   if state.is_opening then
     vim.notify('OpenCode is still loading. Submit again when the panel is ready.', vim.log.levels.INFO)
     return
@@ -350,7 +373,12 @@ M.actions.submit_input_prompt = Promise.async(function()
   end
 
   if input_content:match('^!') then
-    execute_shell_command(input_content:sub(2))
+    local connection = state.opencode_server
+    if config.shell_in_session and not (connection and connection.protocol == 'v1') then
+      run_session_shell(vim.trim(input_content:sub(2)), restore_unsent)
+    else
+      execute_shell_command(input_content:sub(2))
+    end
     return
   end
 
@@ -374,13 +402,30 @@ M.actions.submit_input_prompt = Promise.async(function()
     return
   end
 
-  require('opencode.services.messaging').send_message(input_content):and_then(on_result):catch(function(err)
+  local messaging = require('opencode.services.messaging')
+  local sent = send_opts and messaging.send_message(input_content, send_opts) or messaging.send_message(input_content)
+  sent:and_then(on_result):catch(function(err)
     require('opencode.log').notify('Error sending message: ' .. vim.inspect(err), vim.log.levels.ERROR)
   end)
   if config.ui.input.auto_hide and not input_window.is_hidden() then
     input_window._hide()
   end
 end)
+
+function M.actions.submit_input_prompt()
+  return submit_input()
+end
+
+---Send the input once the agent has finished its current work, instead of
+---steering it right away.
+function M.actions.queue_input_prompt()
+  local connection = state.opencode_server
+  if connection and connection.protocol ~= 'v2' then
+    vim.notify('Queueing prompts needs an OpenCode 2 server', vim.log.levels.WARN)
+    return
+  end
+  return submit_input({ delivery = 'queue' })
+end
 
 ---@param key_fn string
 local function trigger_input_key(key_fn)
@@ -653,6 +698,10 @@ M.command_defs = {
   submit_input_prompt = {
     desc = 'Submit current input prompt',
     execute = M.actions.submit_input_prompt,
+  },
+  queue_input_prompt = {
+    desc = 'Send the input after the agent finishes its current work',
+    execute = M.actions.queue_input_prompt,
   },
   prev_prompt_history = {
     desc = 'Navigate to previous prompt history item',

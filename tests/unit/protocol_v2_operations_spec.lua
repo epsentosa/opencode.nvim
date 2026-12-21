@@ -897,6 +897,43 @@ describe('V2 protocol operations', function()
     assert.is_nil(calls[5].body)
   end)
 
+  it('manages the inbox, shell, background and reload endpoints', function()
+    local calls = {}
+    transport.request = function(_, request)
+      calls[#calls + 1] = request
+      return Promise.new():resolve({ status = 204, body = '' })
+    end
+    local connection = ready_connection()
+
+    assert.is_true(operations.cancel_inbox(connection, 'ses-1', 'msg-1'):wait())
+    assert.is_true(operations.update_inbox(connection, 'ses-1', 'msg-1', 'steer'):wait())
+    assert.is_true(operations.run_shell(connection, 'ses-1', 'git status'):wait())
+    assert.is_true(operations.background_session(connection, 'ses-1'):wait())
+    assert.is_true(operations.reload_locations(connection):wait())
+
+    assert.same({ 'DELETE', '/api/session/ses-1/inbox/msg-1' }, { calls[1].method, calls[1].path })
+    assert.same({ 'PATCH', '/api/session/ses-1/inbox/msg-1' }, { calls[2].method, calls[2].path })
+    assert.same({ delivery = 'steer' }, vim.json.decode(calls[2].body))
+    assert.same({ 'POST', '/api/session/ses-1/shell' }, { calls[3].method, calls[3].path })
+    assert.same({ command = 'git status' }, vim.json.decode(calls[3].body))
+    assert.same({ 'POST', '/api/session/ses-1/background' }, { calls[4].method, calls[4].path })
+    assert.same({ 'POST', '/api/location/reload' }, { calls[5].method, calls[5].path })
+  end)
+
+  it('sends the delivery mode only when one is given', function()
+    local bodies = {}
+    transport.request = function(_, request)
+      bodies[#bodies + 1] = vim.json.decode(request.body)
+      return Promise.new():resolve({ status = 200, body = '{"data":{"id":"msg-1"}}' })
+    end
+    local input = { text = 'x', context = {}, files = {}, agents = {} }
+    operations.submit(ready_connection(), 'ses-1', input):wait()
+    operations.submit(ready_connection(), 'ses-1', vim.tbl_extend('force', input, { delivery = 'queue' })):wait()
+
+    assert.is_nil(bodies[1].delivery)
+    assert.equals('queue', bodies[2].delivery)
+  end)
+
   it('uses the remaining proven project, catalog, filesystem, VCS, and MCP contracts', function()
     local calls = {}
     local empty = {

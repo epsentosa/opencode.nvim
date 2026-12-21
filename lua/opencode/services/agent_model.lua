@@ -112,6 +112,30 @@ M.cycle_variant = Promise.async(function()
   M.set_variant(next_variant)
 end)
 
+---Switch to another recently used model without reordering the recent list.
+---@param step 1|-1 1 for the next older model, -1 for the previous one
+M.cycle_recent_model = Promise.async(function(step)
+  local model_state = require('opencode.model_state')
+  config_file.get_opencode_providers():await()
+  -- The list outlives providers and models that have since been removed.
+  local recent = vim.tbl_filter(function(item)
+    return config_file.get_model_info(item.providerID, item.modelID) ~= nil
+  end, model_state.load().recent)
+
+  local current
+  if state.current_model then
+    local provider, model = state.current_model:match('^(.-)/(.+)$')
+    current = model_state.get_model_index(provider, model, recent)
+  end
+  if #recent == 0 or (current and #recent == 1) then
+    log.notify('No other recently used model', vim.log.levels.INFO)
+    return
+  end
+
+  local index = current and (current - 1 + step) % #recent + 1 or 1
+  M.set_model(recent[index].providerID, recent[index].modelID)
+end)
+
 local function primary_mode(mode, default_mode, agents)
   if mode and vim.tbl_contains(agents, mode) then
     return mode

@@ -39,6 +39,7 @@ require('opencode').setup({
   opencode_executable = 'opencode',
   lock_session_to_directory = false,
   program_status = { enabled = false, tmux = false },
+  shell_in_session = false, -- V2: run `!command` prompts in the session instead of locally
   server = {
     url = nil,
     port = nil,
@@ -229,6 +230,10 @@ require('opencode').setup({
     history_picker = {
       delete_entry = { '<C-d>',                           mode = { 'i', 'n' }, desc = 'Delete selected history entries' },
       clear_all =    { '<C-X>',                           mode = { 'i', 'n' }, desc = 'Clear all history entries' },
+    },
+    queue_picker = {
+      undo =   { '<C-u>', mode = { 'i', 'n' }, desc = 'Move queued prompt back to the input' },
+      delete = { '<C-d>', mode = { 'i', 'n' }, desc = 'Delete queued prompt' },
     },
     model_picker = {
       toggle_favorite = { '<C-f>',                        mode = { 'i', 'n' }, desc = 'Toggle model favorite' },

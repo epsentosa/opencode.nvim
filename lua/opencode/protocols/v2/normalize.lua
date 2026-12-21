@@ -851,10 +851,17 @@ local function mapped_assistant(entry, info)
   return entry
 end
 
+-- The server also reports a user's own `!` command to the model as a finished
+-- background shell. Its shell message already shows the result.
+local USER_SHELL_PREFIX = 'The following shell command was executed by the user:'
+
 ---@param metadata any
+---@param text any
 ---@return boolean
-local function is_background_notification(metadata)
-  return type(metadata) == 'table' and (metadata.source == 'shell' or metadata.source == 'subagent')
+local function is_background_notification(metadata, text)
+  return type(metadata) == 'table'
+    and (metadata.source == 'shell' or metadata.source == 'subagent')
+    and not (type(text) == 'string' and vim.startswith(text, USER_SHELL_PREFIX))
 end
 
 ---@param metadata table
@@ -886,7 +893,7 @@ local function mapped_text_message(entry, info)
   v.string():parse(info.text, 'V2 observation: invalid ' .. info.type .. ' message')
   entry.description = info.description
   entry.content[1] = { kind = 'text', text = info.text }
-  if info.type == 'synthetic' and is_background_notification(info.metadata) then
+  if info.type == 'synthetic' and is_background_notification(info.metadata, info.text) then
     entry.background_result = mapped_background_result(info.metadata, info.text)
   end
   return entry

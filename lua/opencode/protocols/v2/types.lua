@@ -60,6 +60,11 @@
 ---@field list_sessions_global fun(connection: OpencodeV2Connection, reverse_path_map?: OpencodeV2PathMap): Promise<table[]>
 ---@field list_active_sessions fun(connection: OpencodeV2Connection): Promise<table<string, {type: 'running'}>>
 ---@field list_inbox fun(connection: OpencodeV2Connection, session_id: string, reverse_path_map?: OpencodeV2PathMap): Promise<table[]>
+---@field cancel_inbox fun(connection: OpencodeV2Connection, session_id: string, inbox_id: string): Promise<boolean>
+---@field update_inbox fun(connection: OpencodeV2Connection, session_id: string, inbox_id: string, delivery: 'steer'|'queue'): Promise<boolean>
+---@field run_shell fun(connection: OpencodeV2Connection, session_id: string, command: string): Promise<boolean>
+---@field background_session fun(connection: OpencodeV2Connection, session_id: string): Promise<boolean>
+---@field reload_locations fun(connection: OpencodeV2Connection): Promise<boolean>
 ---@field create_session fun(connection: OpencodeV2Connection, location: OpencodeLocation, input?: table, path_map?: OpencodeV2PathMap, reverse_path_map?: OpencodeV2PathMap, selected?: OpencodeSessionSelection): Promise<table>
 ---@field get_session fun(connection: OpencodeV2Connection, session_id: string, location?: OpencodeLocation, path_map?: OpencodeV2PathMap, reverse_path_map?: OpencodeV2PathMap): Promise<table>
 ---@field delete_session fun(connection: OpencodeV2Connection, session_id: string): Promise<boolean>
@@ -254,6 +259,7 @@
 ---@field files OpencodeV2FileInput[]
 ---@field agents OpencodeV2AgentInput[]
 ---@field skills? OpencodeV2SkillInput[]
+---@field delivery? 'steer'|'queue' When a busy agent receives it; the server defaults to steer
 ---@field agent? string
 ---@field model? {providerID: string, modelID: string}
 ---@field variant? string Requires model

@@ -25,6 +25,42 @@ Everything the recipe maps can be changed or turned off (`false`) in your own
 `keymap` table; your options always win. Hooks you set (`on_footer_render`,
 `on_file_edited`, `on_done_thinking`) keep working: the recipe runs after them.
 
+## Turn features on or off
+
+Every feature is on by default. Switch one off with the `tui` option:
+
+```lua
+require('opencode').setup({
+  recipes = { 'opencode.tui' },
+  tui = {
+    sidebar = false,
+    queue = false,
+  },
+})
+```
+
+A feature that is off also loses its keys, palette entries and slash commands.
+Keys you mapped yourself stay, and so do the plugin's `:Opencode` commands. A
+misspelled name gives a warning. Restart Neovim after changing these.
+
+| Name | Feature |
+| --- | --- |
+| `leader_keys` | All `<C-x>` keys |
+| `palette` | `<C-p>` command palette |
+| `sidebar` | Sidebar, `<C-x>b`, `<C-x>s`, `/status` |
+| `summary` | `+ 1 edit, 2 thoughts` lines for hidden steps |
+| `model_names` | Model names instead of ids in headers and footer |
+| `session_picker` | Session picker without preview, confirm before delete |
+| `image_drop` | Attach images dragged onto the panel |
+| `output_fixes` | [Output fixes](#output-fixes) and Markdown highlighting |
+| `new_in_tab` | `/new` opens a new session tab |
+| `queue` | Queued prompts: `<C-x><CR>`, `<C-x>q` (closes the panel when off) |
+| `shell` | `!command` runs in the session; when off it runs locally in Neovim |
+| `background` | `<C-b>` moves running tools to the background |
+| `recent_models` | `<F2>` / `<S-F2>` cycle recently used models |
+| `reload` | `/reload` and "Reload configuration" |
+| `copy_session` | "Copy session transcript" and "Copy session ID" in the palette |
+
 ## Keys (inside the panel)
 
 `<C-x>` is the leader, like the TUI's `ctrl+x`. It is mapped in the panel's
@@ -42,7 +78,8 @@ input (normal + insert) and output windows only.
 | `<C-x>u` / `<C-x>r` | Undo / redo message |
 | `<C-x>y` | Copy message (under the cursor, else the last one) |
 | `<C-x>w` | Close tab |
-| `<C-x>q` | Close panel |
+| `<C-x><CR>` | Queue the prompt: send it after the agent finishes its current work |
+| `<C-x>q` | Queued prompts |
 | `<C-x>f` | Find in session (`/` search in the output) |
 | `<C-x>R` | Redraw output |
 | `<C-x><Left>` / `<C-x><Right>` | Focus the other pane |
@@ -50,6 +87,8 @@ input (normal + insert) and output windows only.
 | `<C-p>` | Command palette |
 | `<S-Tab>` | Cycle agent (build / plan) |
 | `<C-t>` | Cycle model variant (thinking effort) |
+| `<F2>` / `<S-F2>` | Next / previous recently used model |
+| `<C-b>` (input) | Move running tools to the background |
 | `<C-]>` / `<C-[>` | Next / previous session tab |
 | `<Esc>` | Close the panel (normal mode) |
 | `<CR>` (input) | Send; picks the item when a completion menu is open |
@@ -74,6 +113,16 @@ protocol / CSI u).
   The palette's "Toggle tool output" / "Toggle thinking" show every step again.
 - **Model names** in headers and footer: `provider · Claude Opus 5.5` instead
   of the raw `provider/model-id`.
+- **Queued prompts** (V2): `<C-x><CR>` queues the input instead of steering the
+  agent with it; it shows as `QUEUED` until it runs. In the list (`<C-x>q`),
+  `<CR>` sends a prompt right away, `<C-u>` puts its text back in the input and
+  `<C-d>` deletes it. Attachments of a prompt you take back are not restored.
+- **Shell mode** (V2): `!git status` runs in the session's directory on the
+  server. The command and output stay in the conversation, and the agent sees
+  them with your next prompt.
+- **Reload** (`/reload`, V2): reloads config, agents, skills, MCP servers and
+  plugins for every project the server has open, and cancels permission
+  requests and questions that are waiting there.
 - **Session picker**: no preview pane; `<C-d>` asks before deleting and closes
   a deleted session's tab.
 - **`/new`** opens a new session tab instead of replacing the current one.

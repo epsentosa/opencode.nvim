@@ -61,7 +61,8 @@ browse saved prompts.
 | `:Opencode session agents_init` | `api.initialize()` | — |
 | `:Opencode undo` / `redo` | `api.undo()` / `redo()` | — |
 
-Sharing publishes the conversation at a public link. Undo can change files on
+Sharing publishes the conversation at a public link and needs an OpenCode V1
+server. Undo can change files on
 disk. Panel tabs and the session tree are covered in
 [Usage](usage.md#sessions-and-panel-tabs).
 
@@ -171,6 +172,7 @@ Every registered `:Opencode` command, including the aliases keymaps use.
 | `:Opencode add_visual_selection` | Add current visual selection to context | — |
 | `:Opencode add_visual_selection_inline` | Insert visual selection as inline code block in the input buffer | — |
 | `:Opencode agent` | Manage agents (plan/build/select) | `plan`, `build`, `select` |
+| `:Opencode background_tools` | Move running tools to the background (V2) | — |
 | `:Opencode breakpoint` | Take a V1 snapshot for later diff and revert actions | — |
 | `:Opencode cancel` | Cancel running request | — |
 | `:Opencode clear_files` | Clear only mentioned files from context | — |
@@ -183,6 +185,8 @@ Every registered `:Opencode` command, including the aliases keymaps use.
 | `:Opencode configure_variant` | Configure model variant | — |
 | `:Opencode context_items` | Open context items picker in input window | — |
 | `:Opencode copy_server_url` | Copy server URL to clipboard | — |
+| `:Opencode copy_session_id` | Copy the session ID | — |
+| `:Opencode copy_transcript` | Copy the session transcript as markdown | — |
 | `:Opencode cycle_variant` | Cycle model variant | — |
 | `:Opencode debug` | Export captured events or open plugin log | `events [filename]`, `log` |
 | `:Opencode debug_message` | Open raw message debug view | — |
@@ -215,6 +219,7 @@ Every registered `:Opencode` command, including the aliases keymaps use.
 | `:Opencode navigate_session_tree` | Navigate session tree (parent/child/sibling/forward/backward) or switch to a session by ID | — |
 | `:Opencode next_message` | Navigate to next message in output window | — |
 | `:Opencode next_prompt_history` | Navigate to next prompt history item | — |
+| `:Opencode next_recent_model` | Switch to the next recently used model | — |
 | `:Opencode next_session_tab` | Switch to the next Opencode panel tab | — |
 | `:Opencode next_user_message` | Navigate to next user message in output window | — |
 | `:Opencode open` | Open opencode window (input/output) | `input`, `output` |
@@ -226,11 +231,15 @@ Every registered `:Opencode` command, including the aliases keymaps use.
 | `:Opencode permission` | Respond to permissions (accept/accept_all/deny) | `accept`, `accept_all`, `deny` |
 | `:Opencode prev_message` | Navigate to previous message in output window | — |
 | `:Opencode prev_prompt_history` | Navigate to previous prompt history item | — |
+| `:Opencode prev_recent_model` | Switch to the previous recently used model | — |
 | `:Opencode prev_session_tab` | Switch to the previous Opencode panel tab | — |
 | `:Opencode prev_user_message` | Navigate to previous user message in output window | — |
+| `:Opencode queue_input_prompt` | Send the input after the agent finishes its current work (V2) | — |
+| `:Opencode queued_prompts` | Send, take back or delete queued prompts (V2) | — |
 | `:Opencode quick_chat` | Quick chat about the cursor line (±10 lines) or visual selection | — |
 | `:Opencode redo` | Redo last action | — |
 | `:Opencode references` | Browse code references from conversation | — |
+| `:Opencode reload_config` | Reload OpenCode configuration on the server (V2) | — |
 | `:Opencode rename_session` | Rename session | — |
 | `:Opencode restore` | Restore from snapshot (file/all) | `file`, `all` |
 | `:Opencode revert` | Revert changes (all/this, prompt/session) | `all`, `this`; targets: `prompt`, `session`, snapshot ID |
@@ -301,7 +310,7 @@ Type `/` in the input window (insert mode) to browse commands. Built-ins:
 
 The opencode TUI's names also work: `/agents`, `/mcps`, `/variants` and
 `/effort`, `/resume` and `/continue` (= `/sessions`). The `opencode.tui` recipe
-adds `/copy`, `/find` and `/status`.
+adds `/copy`, `/find`, `/status` and `/reload`.
 
 User commands and skills from your OpenCode configuration also show up in the
 menu.

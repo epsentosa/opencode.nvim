@@ -112,6 +112,25 @@ describe('opencode.commands.handlers.workflow', function()
       assert.stub(hide).was_not_called()
     end)
 
+    it('runs shell input in the session with shell_in_session', function()
+      local run_shell = stub(require('opencode.services.messaging'), 'run_shell').returns(Promise.new():resolve(true))
+      local write = stub(require('opencode.history'), 'write')
+      config.shell_in_session = true
+      submit({ '! echo test ' })
+      config.shell_in_session = false
+      assert.stub(run_shell).was_called_with('echo test')
+      assert.stub(write).was_called_with('!echo test')
+      assert.stub(system).was_not_called()
+      run_shell:revert()
+      write:revert()
+    end)
+
+    it('queues the prompt instead of steering it', function()
+      vim.api.nvim_buf_set_lines(buf, 0, -1, false, { 'later' })
+      workflow.actions.queue_input_prompt():await()
+      assert.stub(send_message).was_called_with('later', { delivery = 'queue' })
+    end)
+
     it('resolves slash input and passes its arguments without sending or hiding', function()
       submit({ '/test first second' })
       assert.same({ 'first', 'second' }, slash_args)

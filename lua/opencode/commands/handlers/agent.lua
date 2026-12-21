@@ -54,6 +54,14 @@ function M.actions.cycle_variant()
   agent_model.cycle_variant()
 end
 
+function M.actions.next_recent_model()
+  return agent_model.cycle_recent_model(1)
+end
+
+function M.actions.prev_recent_model()
+  return agent_model.cycle_recent_model(-1)
+end
+
 function M.actions.agent_plan()
   agent_model.switch_to_mode('plan')
 end
@@ -128,6 +136,14 @@ M.command_defs = {
   cycle_variant = {
     desc = 'Cycle model variant',
     execute = M.actions.cycle_variant,
+  },
+  next_recent_model = {
+    desc = 'Switch to the next recently used model',
+    execute = M.actions.next_recent_model,
+  },
+  prev_recent_model = {
+    desc = 'Switch to the previous recently used model',
+    execute = M.actions.prev_recent_model,
   },
   switch_mode = {
     desc = 'Cycle agent mode',

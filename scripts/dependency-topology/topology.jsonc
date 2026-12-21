@@ -146,6 +146,7 @@
         "opencode.ui.float_layout",
         "opencode.ui.skill_picker",
         "opencode.ui.history_picker",      // history browser
+        "opencode.ui.queue_picker",        // queued prompt picker
         "opencode.ui.mcp_picker",          // MCP tool browser
         "opencode.ui.permission.permission" // permission display
       ]

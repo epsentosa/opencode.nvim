@@ -15,12 +15,14 @@
 --   summary  "+ 1 edit, 2 thoughts" lines for hidden steps (opencode.tui.summary)
 --   model    "provider · Model Name" in headers and footer (opencode.tui.model)
 --   picker   session picker without preview, confirm before delete
+--   features on/off switches for all of these: tui = { sidebar = false }
 --   drop     images dragged in from the file manager become attachments
 --   fixes    output drift self-heal and other workarounds (opencode.tui.fixes)
 
 local M = {}
 
 local keys = require('opencode.tui.keys')
+local features = require('opencode.tui.features')
 
 local function palette()
   require('opencode.tui.palette').open()
@@ -43,6 +45,7 @@ local function newline()
 end
 
 M.opts = {
+  tui = features.defaults,
   keymap = {
     output_window = vim.tbl_extend('force', keys.panel_keymaps({ 'n' }), {
       -- On a "+ 1 edit, 2 thoughts" summary line: expand/collapse its steps
@@ -63,6 +66,8 @@ M.opts = {
       ['<C-t>'] = { 'cycle_variant', mode = { 'n' }, desc = 'Cycle model variant (thinking effort)' },
       -- <C-[> (previous tab) is mapped in setup(), see below
       ['<C-]>'] = { 'next_session_tab', mode = { 'n' }, desc = 'Next session tab' },
+      ['<F2>'] = { 'next_recent_model', mode = { 'n' }, desc = 'Next recently used model' },
+      ['<S-F2>'] = { 'prev_recent_model', mode = { 'n' }, desc = 'Previous recently used model' },
     }),
     -- <C-x> keys in insert mode too (like typing ctrl+x m in the TUI prompt)
     input_window = vim.tbl_extend('force', keys.panel_keymaps({ 'n', 'i' }), {
@@ -87,6 +92,15 @@ M.opts = {
         defer_to_completion = true,
       },
       ['<C-]>'] = { 'next_session_tab', mode = { 'n', 'i' }, desc = 'Next session tab' },
+      ['<F2>'] = { 'next_recent_model', mode = { 'n', 'i' }, desc = 'Next recently used model' },
+      ['<S-F2>'] = { 'prev_recent_model', mode = { 'n', 'i' }, desc = 'Previous recently used model' },
+      -- Input only: in the output <C-b> stays "page up"
+      ['<C-b>'] = {
+        'background_tools',
+        mode = { 'n', 'i' },
+        desc = 'Move running tools to the background',
+        defer_to_completion = true,
+      },
     }),
   },
 }
@@ -105,24 +119,32 @@ end
 
 local function setup_hooks()
   local hooks = require('opencode.config').values.hooks
-  -- Footer: "provider · Model Name"; a user hook runs first and may hide it (nil)
-  local user_footer = hooks.on_footer_render
-  hooks.on_footer_render = function(segments)
-    if user_footer then
-      segments = user_footer(segments)
-      if segments == nil then
-        return nil
+  if features.enabled('model_names') then
+    -- Footer: "provider · Model Name"; a user hook runs first and may hide it (nil)
+    local user_footer = hooks.on_footer_render
+    hooks.on_footer_render = function(segments)
+      if user_footer then
+        segments = user_footer(segments)
+        if segments == nil then
+          return nil
+        end
       end
+      return require('opencode.tui.model').footer_hook(segments)
     end
-    return require('opencode.tui.model').footer_hook(segments)
   end
-  chain_hook('on_file_edited', function()
-    require('opencode.tui.sidebar').on_file_edited()
-  end)
-  chain_hook('on_done_thinking', function(session)
-    require('opencode.tui.sidebar').on_done_thinking(session)
-    vim.schedule(require('opencode.tui.fixes').check)
-  end)
+  if features.enabled('sidebar') then
+    chain_hook('on_file_edited', function()
+      require('opencode.tui.sidebar').on_file_edited()
+    end)
+    chain_hook('on_done_thinking', function(session)
+      require('opencode.tui.sidebar').on_done_thinking(session)
+    end)
+  end
+  if features.enabled('output_fixes') then
+    chain_hook('on_done_thinking', function()
+      vim.schedule(require('opencode.tui.fixes').check)
+    end)
+  end
 end
 
 -- <C-[> = previous session tab, <Esc> = close (unless the user disabled the
@@ -173,12 +195,12 @@ local function setup_new_command()
   end
 end
 
--- /copy, /find, /status like the TUI. A name the user registered first wins.
+-- /copy, /find, /status, /reload like the TUI. A name the user registered first wins.
 local function setup_slash_commands()
   local registry = require('opencode.services.slash_registry')
   local registered = registry.list()
   for name, def in pairs(keys.slash) do
-    if not registered[name] then
+    if not registered[name] and features.allows(def.feature) then
       registry.register({
         name = name,
         desc = def.desc,
@@ -190,17 +212,34 @@ local function setup_slash_commands()
   end
 end
 
+-- Feature -> setup of the module that implements it
+local modules = {
+  { 'new_in_tab', setup_new_command },
+  { 'summary', 'opencode.tui.summary' },
+  { 'model_names', 'opencode.tui.model' },
+  { 'session_picker', 'opencode.tui.picker' },
+  { 'sidebar', 'opencode.tui.sidebar' },
+  { 'image_drop', 'opencode.tui.drop' },
+  { 'output_fixes', 'opencode.tui.fixes' },
+}
+
 function M.setup()
+  local config = require('opencode.config').values
+  features.validate()
+  keys.remove_disabled(config.keymap, M.opts.keymap)
+  config.shell_in_session = config.shell_in_session or features.enabled('shell')
   setup_hooks()
   setup_esc_keys()
-  setup_new_command()
   setup_slash_commands()
-  require('opencode.tui.summary').setup()
-  require('opencode.tui.model').setup()
-  require('opencode.tui.picker').setup()
-  require('opencode.tui.sidebar').setup()
-  require('opencode.tui.drop').setup()
-  require('opencode.tui.fixes').setup()
+  for _, module in ipairs(modules) do
+    if features.enabled(module[1]) then
+      local setup = module[2]
+      if type(setup) == 'string' then
+        setup = require(setup).setup
+      end
+      setup()
+    end
+  end
 end
 
 return M

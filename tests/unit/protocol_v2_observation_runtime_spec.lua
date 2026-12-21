@@ -1232,6 +1232,86 @@ describe('V2 protocol Observation runtime', function()
     stop()
   end)
 
+  it('keeps queued prompts below running work and drops them when cancelled', function()
+    local value = connection()
+    local streams = install_operations(value, {
+      submit = function()
+        return resolved({ id = 'msg-queued', delivery = 'queue' })
+      end,
+    })
+    local observed = value:observe({ id = 'ses-main' })
+    local stop = observed:watch({ 'messages', 'inbox' }, function() end)
+    flush(function()
+      return observed:read().sync.messages.state == 'current'
+    end)
+    local submitted =
+      observed:submit({ text = 'later', context = {}, files = {}, agents = {}, delivery = 'queue' }):wait()
+
+    emit(
+      streams[1],
+      event('ses-main', 'session.inbox.enqueued', {
+        inboxID = 'msg-queued',
+        item = { type = 'user', payload = { text = 'later' }, delivery = 'queue' },
+      }, 11)
+    )
+    emit(streams[1], event('ses-main', 'session.step.started', { assistantMessageID = 'reply-1', agent = 'build' }, 12))
+    assert.same({ 'reply-1', 'msg-queued' }, observed:read().entry_order)
+    assert.is_true(observed:read().entries_by_id['msg-queued'].queued)
+
+    emit(
+      streams[1],
+      event('ses-main', 'session.inbox.delivery.changed', { inboxID = 'msg-queued', delivery = 'steer' }, 13)
+    )
+    assert.is_nil(observed:read().entries_by_id['msg-queued'].queued)
+
+    emit(streams[1], event('ses-main', 'session.inbox.cancelled', { inboxID = 'msg-queued' }, 14))
+    assert.same({ 'reply-1' }, observed:read().entry_order)
+    assert.is_nil(observed:read().entries_by_id['msg-queued'])
+    assert.equals('interrupted', submitted.completion:wait().outcome)
+    stop()
+  end)
+
+  it('shows a user shell command from its live events without a second completion line', function()
+    local value = connection()
+    local streams = install_operations(value)
+    local observed = value:observe({ id = 'ses-main' })
+    local stop = observed:watch({ 'messages' }, function() end)
+    flush(function()
+      return observed:read().sync.messages.state == 'current'
+    end)
+    local shell = { id = 'sh-1', command = 'echo hi', status = 'running' }
+    local started = event('ses-main', 'session.shell.started', { shell = shell }, 11)
+    started.id = 'evt_abc'
+    emit(streams[1], started)
+    assert.equals('running', observed:read().entries_by_id['msg_abc'].state)
+
+    emit(
+      streams[1],
+      event('ses-main', 'session.shell.ended', {
+        shell = { id = 'sh-1', command = 'echo hi', status = 'exited', exit = 3 },
+        output = { output = 'hi\n', cursor = 3, size = 3, truncated = false },
+      }, 12)
+    )
+    emit(
+      streams[1],
+      event('ses-main', 'session.inbox.enqueued', {
+        inboxID = 'msg-notice',
+        item = {
+          type = 'synthetic',
+          delivery = 'steer',
+          payload = {
+            text = 'The following shell command was executed by the user:\n<background-result>hi</background-result>',
+            metadata = { source = 'shell', shellID = 'sh-1', state = 'completed' },
+          },
+        },
+      }, 13)
+    )
+    assert.same({ 'msg_abc' }, observed:read().entry_order)
+    local content = observed:read().entries_by_id['msg_abc'].content[1]
+    assert.same({ 'exited', 3, 'hi\n' }, { content.state, content.exit, content.text })
+    stop()
+  end)
+
   it('requests a reply without requiring the caller to watch messages or manage admissions', function()
     local value = connection()
     local streams = install_operations(value, {

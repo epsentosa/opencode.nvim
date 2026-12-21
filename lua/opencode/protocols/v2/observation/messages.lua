@@ -39,7 +39,12 @@ local function put_entry(observation, entry)
   ---@cast replaced {id: string, kind: string, content: table[]}
   state.entries_by_id[entry.id] = replaced
   if not existing then
-    state.entry_order[#state.entry_order + 1] = entry.id
+    local position = #state.entry_order + 1
+    -- Queued prompts run after the current work, so its messages go above them.
+    while not entry.queued and position > 1 and state.entries_by_id[state.entry_order[position - 1]].queued do
+      position = position - 1
+    end
+    table.insert(state.entry_order, position, entry.id)
   end
   rebuild_content_index(observation, replaced)
   return replaced
@@ -75,10 +80,18 @@ function M.ingest_snapshot(observation, messages, merge)
       entries_by_id[entry.id] = entries.replace(state.entries_by_id[entry.id], entry)
       order[#order + 1] = entry.id
     end
+    -- Message pages leave out inputs that are still waiting in the inbox.
+    for _, id in ipairs(state.entry_order) do
+      local entry = state.entries_by_id[id]
+      if entry.queued and not entries_by_id[id] then
+        entries_by_id[id] = entry
+        order[#order + 1] = id
+      end
+    end
     state.entries_by_id, state.entry_order = entries_by_id, order
     observation._v2_content_by_message = {}
-    for _, entry in ipairs(mapped) do
-      rebuild_content_index(observation, entries_by_id[entry.id])
+    for _, entry in pairs(entries_by_id) do
+      rebuild_content_index(observation, entry)
     end
   end
   observation:read().sync.messages = { state = 'current' }
@@ -210,7 +223,10 @@ handlers['session.inbox.enqueued'] = function(observation, event, data)
   end
   -- A busy session steers background completions through the inbox instead of
   -- emitting session.synthetic; the inbox id becomes the persisted message id.
-  if kind == 'synthetic' and not normalize.is_background_notification(data.item.payload.metadata) then
+  if
+    kind == 'synthetic'
+    and not normalize.is_background_notification(data.item.payload.metadata, data.item.payload.text)
+  then
     return false
   end
   local info = vim.deepcopy(data.item.payload)
@@ -220,7 +236,51 @@ handlers['session.inbox.enqueued'] = function(observation, event, data)
     return boundary.diagnostic(observation, 'messages', tostring(entry))
   end
   ---@cast entry table
+  entry.queued = kind == 'user' and data.item.delivery == 'queue' or nil
   put_entry(observation, entry)
+  return true
+end
+
+---@param observation OpencodeV2Observation
+---@param _ OpencodeV2Event
+---@param data table
+handlers['session.inbox.delivered'] = function(observation, _, data)
+  local entry = observation:read().entries_by_id[data.inboxID]
+  if not entry or not entry.queued then
+    return false
+  end
+  entry.queued = nil
+  return true
+end
+
+---@param observation OpencodeV2Observation
+---@param _ OpencodeV2Event
+---@param data table
+handlers['session.inbox.delivery.changed'] = function(observation, _, data)
+  local entry = observation:read().entries_by_id[data.inboxID]
+  if not entry or entry.kind ~= 'user' then
+    return false
+  end
+  entry.queued = data.delivery == 'queue' or nil
+  return true
+end
+
+---@param observation OpencodeV2Observation
+---@param _ OpencodeV2Event
+---@param data table
+handlers['session.inbox.cancelled'] = function(observation, _, data)
+  local state = observation:read()
+  if not state.entries_by_id[data.inboxID] then
+    return false
+  end
+  state.entries_by_id[data.inboxID] = nil
+  observation._v2_content_by_message[data.inboxID] = nil
+  for position, id in ipairs(state.entry_order) do
+    if id == data.inboxID then
+      table.remove(state.entry_order, position)
+      break
+    end
+  end
   return true
 end
 
@@ -245,6 +305,41 @@ local function notice_message_id(event)
   return (event.id:gsub('^evt_', 'msg_'))
 end
 
+---@param observation OpencodeV2Observation
+---@param event OpencodeV2Event
+---@param data table
+handlers['session.shell.started'] = function(observation, event, data)
+  return put_notice(observation, event, {
+    id = notice_message_id(event),
+    type = 'shell',
+    shellID = data.shell.id,
+    command = data.shell.command,
+    status = data.shell.status,
+    time = { created = event.created },
+  })
+end
+
+---@param observation OpencodeV2Observation
+---@param event OpencodeV2Event
+---@param data table
+handlers['session.shell.ended'] = function(observation, event, data)
+  for _, entry in pairs(observation:read().entries_by_id) do
+    if entry.kind == 'shell' and entry.shell_id == data.shell.id then
+      return put_notice(observation, event, {
+        id = entry.id,
+        type = 'shell',
+        shellID = data.shell.id,
+        command = data.shell.command,
+        status = data.shell.status,
+        exit = data.shell.exit,
+        output = data.output,
+        time = { created = entry.time.created, completed = event.created },
+      })
+    end
+  end
+  return invalidate_messages()
+end
+
 handlers['session.skill.activated'] = function(observation, event, data)
   return put_notice(observation, event, {
     id = notice_message_id(event),
@@ -261,7 +356,7 @@ end
 ---@param data table
 handlers['session.synthetic'] = function(observation, event, data)
   local metadata = data.metadata
-  local background = normalize.is_background_notification(metadata)
+  local background = normalize.is_background_notification(metadata, data.text)
   -- Pulling a snapshot for these would replace every loaded page with the
   -- newest one, and the entry is already reachable from the event's id.
   if not background then

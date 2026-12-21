@@ -53,6 +53,17 @@ function M.delivered(observation, input_id)
   end
 end
 
+---A cancelled input never runs, so its submitter must not wait for an execution.
+---@param observation OpencodeV2Observation
+---@param input_id string
+---@param cancelled_at number
+function M.cancelled(observation, input_id, cancelled_at)
+  local admission = observation._v2_admissions[input_id]
+  if admission then
+    complete_admission(admission, { outcome = 'interrupted', idle_at = cancelled_at })
+  end
+end
+
 ---@param observation OpencodeV2Observation
 ---@param terminal OpencodeV2Terminal
 function M.execution_finished(observation, terminal)
@@ -142,7 +153,7 @@ function M.attach(observation, connection)
     M.validate_message_options(opts, default_system)
   end
   function observation.prepare_message(_, opts)
-    return { skills = opts.skills }, {}
+    return { skills = opts.skills, delivery = opts.delivery }, {}
   end
   observation._v2_delivered = {}
   observation._v2_admissions = {}

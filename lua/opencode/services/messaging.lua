@@ -375,6 +375,33 @@ M.send_user_command = Promise.async(
   end
 )
 
+---Run a shell command in the active session, creating the session if needed.
+---Resolves true once the command exits, whatever its exit code, and false if no
+---session can be acquired; rejects on request failure.
+---@type fun(command: string): Promise<boolean>
+M.run_shell = Promise.async(function(command)
+  local connection = state.opencode_server
+  if not connection or not connection:is_ready() then
+    error('Connection is not ready')
+  end
+  if connection.protocol ~= 'v2' then
+    error('Running shell commands in the session needs an OpenCode 2 server')
+  end
+  local lease = session_runtime.ensure_session():await()
+  if not lease then
+    return false
+  end
+  local operations = lease.connection.operations --[[@as OpencodeV2Operations]]
+  local ok, result = pcall(function()
+    return operations.run_shell(lease.connection, lease.session.id, command):await()
+  end)
+  lease.release()
+  if not ok then
+    error(result, 0)
+  end
+  return true
+end)
+
 ---@param prompt string
 ---@param tab_id? string|OpencodeContext
 ---@param submission_context? OpencodeContext

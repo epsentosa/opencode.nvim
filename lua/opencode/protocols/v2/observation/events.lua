@@ -150,6 +150,8 @@ local function finish_inbox(status)
     local item = observation:read().inbox.items_by_id[data.inboxID]
     if status == 'delivered' and (item.kind == 'user' or item.kind == 'unknown') then
       actions.delivered(observation, data.inboxID)
+    elseif status == 'cancelled' then
+      actions.cancelled(observation, data.inboxID, event.created)
     end
   end
 end

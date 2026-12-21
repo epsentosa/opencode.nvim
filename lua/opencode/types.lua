@@ -195,6 +195,7 @@
 ---@field session_tab_picker OpencodeSessionTabPickerKeymap
 ---@field timeline_picker OpencodeTimelinePickerKeymap
 ---@field history_picker OpencodeHistoryPickerKeymap
+---@field queue_picker OpencodeQueuePickerKeymap
 ---@field quick_chat OpencodeQuickChatKeymap
 
 ---@class OpencodeSessionPickerKeymap
@@ -212,6 +213,10 @@
 ---@class OpencodeTimelinePickerKeymap
 ---@field undo OpencodeKeymapEntry
 ---@field fork OpencodeKeymapEntry
+
+---@class OpencodeQueuePickerKeymap
+---@field undo OpencodeKeymapEntry
+---@field delete OpencodeKeymapEntry
 
 ---@class OpencodeHistoryPickerKeymap
 ---@field delete_entry OpencodeKeymapEntry
@@ -457,6 +462,8 @@
 ---@field opencode_executable 'opencode' | string -- Command run for calling opencode
 ---@field lock_session_to_directory boolean|fun(change: OpencodeDirectoryChange): boolean -- true locks everywhere; a function decides per directory change; errors fall back to following cwd
 ---@field program_status {enabled: boolean, tmux: boolean} -- OSC 7501 reporting; tmux enables DCS passthrough
+---@field shell_in_session boolean -- V2: run `!command` prompts in the session, so the command and its output are part of the conversation
+---@field tui? OpencodeTuiFeatures -- Features of the opencode.tui recipe; see docs/tui.md
 ---@field server OpencodeServerConfig -- Custom/external server configuration
 ---@field keymap OpencodeKeymap
 ---@field recipes? (string|OpencodeRecipe)[] -- Module names passed to require(), or recipe tables; see docs/recipes
@@ -578,6 +585,7 @@
 ---@field variant? string
 ---@field system? string
 ---@field skills? OpencodeV2SkillInput[] Native V2 skill attachments
+---@field delivery? 'steer'|'queue' V2: queue waits until the agent finishes its current work
 
 ---@class CompletionContext
 ---@field trigger_char string The character that triggered completion

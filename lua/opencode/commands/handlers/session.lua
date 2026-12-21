@@ -58,6 +58,20 @@ local function with_active_session(warning, callback)
   return callback(state_obj, observation, session, connection, location)
 end
 
+---Same as with_active_session, for actions that only an OpenCode 2 server has.
+---@param feature string
+---@param callback fun(connection: OpencodeV2Connection, session: OpencodeSession, observation: OpencodeObservation): any
+---@return any
+local function with_v2_session(feature, callback)
+  return with_active_session('No active session', function(_, observation, session, connection)
+    if connection.protocol ~= 'v2' then
+      vim.notify(feature .. ' needs an OpenCode 2 server', vim.log.levels.WARN)
+      return
+    end
+    return callback(connection --[[@as OpencodeV2Connection]], session, observation)
+  end)
+end
+
 local function active_session_fact()
   ---@type OpencodeV1Observation|OpencodeV2Observation|nil
   local observation = state.session.active_observation()
@@ -419,6 +433,10 @@ end
 
 function M.actions.share()
   return with_active_session('No active session to share', function(_, _, session_fact, connection, location)
+    if connection.protocol == 'v2' then
+      vim.notify('OpenCode 2 servers do not support session sharing', vim.log.levels.WARN)
+      return
+    end
     local operations = connection.operations --[[@as OpencodeV1Operations]]
     notify_promise(
       operations.share_session(connection, session_fact.id, location, util.apply_path_map, util.apply_reverse_path_map),
@@ -437,6 +455,10 @@ end
 
 function M.actions.unshare()
   return with_active_session('No active session to unshare', function(_, _, session_fact, connection, location)
+    if connection.protocol == 'v2' then
+      vim.notify('OpenCode 2 servers do not support session sharing', vim.log.levels.WARN)
+      return
+    end
     local operations = connection.operations --[[@as OpencodeV1Operations]]
     notify_promise(
       operations.unshare_session(
@@ -478,6 +500,19 @@ function M.actions.initialize()
 
     state_obj.session.set_active(new_session)
     window_actions.open_input()
+    -- V2 replaced the init endpoint with a regular `init` command.
+    local server = state_obj.opencode_server --[[@as OpencodeServer]]
+    if server.protocol == 'v2' then
+      return require('opencode.services.messaging')
+        .send_user_command({
+          command = 'init',
+          arguments = '',
+          model = state_obj.current_model,
+          agent = state_obj.current_mode,
+          variant = state_obj.current_variant,
+        })
+        :await()
+    end
     local connection = state_obj.opencode_server --[[@as OpencodeV1Connection]]
     local active_session = state_obj.active_session --[[@as OpencodeSession]]
     connection.operations.init_session(connection, active_session.id, active_session.location or {
@@ -758,6 +793,13 @@ local function transcript_sections(entry)
     elseif part.kind == 'tool' and type(part.name) == 'string' then
       local title = type(part.title) == 'string' and part.title ~= '' and (': ' .. part.title) or ''
       sections[#sections + 1] = '_Tool `' .. part.name .. '`' .. title .. '_'
+    elseif part.kind == 'shell' then
+      -- Longer than any fence inside the output, so that one can't end the block.
+      local fence = '```'
+      for ticks in part.text:gmatch('`+') do
+        fence = #ticks >= #fence and ticks .. '`' or fence
+      end
+      sections[#sections + 1] = table.concat({ fence, '$ ' .. part.command, vim.trim(part.text), fence }, '\n')
     elseif part.kind == 'compaction' and type(part.summary) == 'string' and vim.trim(part.summary) ~= '' then
       sections[#sections + 1] = vim.trim(part.summary)
     end
@@ -765,27 +807,49 @@ local function transcript_sections(entry)
   return sections
 end
 
-local TRANSCRIPT_HEADINGS = { user = 'User', assistant = 'Assistant', compaction = 'Summary' }
+local TRANSCRIPT_HEADINGS = { user = 'User', assistant = 'Assistant', compaction = 'Summary', shell = 'Shell' }
+
+---@param observation OpencodeObservation
+---@param session_fact OpencodeSession
+---@return string[]
+local function transcript_lines(observation, session_fact)
+  local observed = observation:read()
+  local lines = { '# ' .. (session_fact.title or session_fact.id), '' }
+  for _, id in ipairs(observed.entry_order) do
+    local entry = observed.entries_by_id[id]
+    local heading = entry and TRANSCRIPT_HEADINGS[entry.kind]
+    local sections = heading and transcript_sections(entry) or {}
+    if #sections > 0 then
+      vim.list_extend(lines, { '## ' .. heading, '' })
+      for _, section in ipairs(sections) do
+        vim.list_extend(lines, vim.split(section, '\n', { plain = true }))
+        lines[#lines + 1] = ''
+      end
+      vim.list_extend(lines, { '---', '' })
+    end
+  end
+  return lines
+end
+
+function M.actions.copy_transcript()
+  return with_active_session('No active session to copy', function(_, observation, session_fact)
+    vim.fn.setreg('+', table.concat(transcript_lines(observation, session_fact), '\n'))
+    vim.notify('Copied session transcript to clipboard', vim.log.levels.INFO)
+  end)
+end
+
+function M.actions.copy_session_id()
+  return with_active_session('No active session to copy', function(_, _, session_fact)
+    vim.fn.setreg('+', session_fact.id)
+    vim.notify('Copied session ID to clipboard: ' .. session_fact.id, vim.log.levels.INFO)
+  end)
+end
 
 ---Session transcript as markdown in a new buffer in the code window, like the
 ---opencode TUI's /export; :w saves it wherever you want.
 function M.actions.export_session()
   return with_active_session('No active session to export', function(_, observation, session_fact)
-    local observed = observation:read()
-    local lines = { '# ' .. (session_fact.title or session_fact.id), '' }
-    for _, id in ipairs(observed.entry_order) do
-      local entry = observed.entries_by_id[id]
-      local heading = entry and TRANSCRIPT_HEADINGS[entry.kind]
-      local sections = heading and transcript_sections(entry) or {}
-      if #sections > 0 then
-        vim.list_extend(lines, { '## ' .. heading, '' })
-        for _, section in ipairs(sections) do
-          vim.list_extend(lines, vim.split(section, '\n', { plain = true }))
-          lines[#lines + 1] = ''
-        end
-        vim.list_extend(lines, { '---', '' })
-      end
-    end
+    local lines = transcript_lines(observation, session_fact)
 
     ui.return_to_last_code_win()
     if ui.is_opencode_window(vim.api.nvim_get_current_win()) then
@@ -796,6 +860,100 @@ function M.actions.export_session()
     vim.bo[buf].filetype = 'markdown'
     vim.api.nvim_win_set_buf(0, buf)
     vim.notify('Session exported to a new buffer (:w <file> to save)', vim.log.levels.INFO)
+  end)
+end
+
+---Move running tools to the background so the agent can go on without them.
+function M.actions.background_tools()
+  return with_v2_session('Moving tools to the background', function(connection, session, observation)
+    if observation:read().execution.activity == 'idle' then
+      vim.notify('Nothing is running in this session', vim.log.levels.INFO)
+      return
+    end
+    notify_promise(connection.operations.background_session(connection, session.id), function()
+      vim.notify('Running tools moved to the background', vim.log.levels.INFO)
+    end, 'Failed to move tools to the background: ')
+  end)
+end
+
+---Reload configuration, agents, skills, MCP servers and plugins on the server.
+function M.actions.reload_config()
+  local connection = state.opencode_server
+  if not connection or not connection:is_ready() then
+    vim.notify('OpenCode server is not ready', vim.log.levels.WARN)
+    return
+  end
+  if connection.protocol ~= 'v2' then
+    vim.notify('Reloading configuration needs an OpenCode 2 server', vim.log.levels.WARN)
+    return
+  end
+  local operations = connection.operations --[[@as OpencodeV2Operations]]
+  vim.notify('Reloading OpenCode configuration…', vim.log.levels.INFO)
+  notify_promise(operations.reload_locations(connection --[[@as OpencodeV2Connection]]), function()
+    vim.notify('OpenCode configuration reloaded', vim.log.levels.INFO)
+  end, 'Failed to reload configuration: ')
+end
+
+---Put a queued prompt back in the input, below a draft that is already there.
+---@param text string
+local function return_prompt_to_input(text)
+  local input_window = require('opencode.ui.input_window')
+  local lines = vim.split(text, '\n', { plain = true })
+  local windows = state.windows
+  if windows and windows.input_buf then
+    local draft = vim.api.nvim_buf_get_lines(windows.input_buf, 0, -1, false)
+    if vim.trim(table.concat(draft, '\n')) ~= '' then
+      lines = vim.list_extend(draft, lines)
+    end
+  end
+  input_window.set_content(lines)
+  if windows and windows.input_buf then
+    require('opencode.ui.mention').restore_mentions(windows.input_buf)
+  end
+  input_window.focus_input()
+end
+
+---List the prompts that wait for the agent, to send, take back or delete them.
+function M.actions.queued_prompts()
+  return with_v2_session('The prompt queue', function(connection, session)
+    local operations = connection.operations
+    ---@param prompt OpencodeQueuedPrompt
+    ---@return Promise<boolean>
+    local function cancel(prompt)
+      return operations.cancel_inbox(connection, session.id, prompt.id):catch(function(err)
+        notify_error('Failed to remove queued prompt: ', err)
+        return false
+      end)
+    end
+
+    notify_promise(operations.list_inbox(connection, session.id), function(items)
+      local prompts = vim.tbl_filter(function(item)
+        return item.type == 'user'
+      end, items)
+      if #prompts == 0 then
+        vim.notify('No queued prompts', vim.log.levels.INFO)
+        return
+      end
+      require('opencode.ui.queue_picker').pick(prompts, {
+        send_now = function(prompt)
+          notify_promise(
+            operations.update_inbox(connection, session.id, prompt.id, 'steer'),
+            nil,
+            'Failed to send queued prompt: '
+          )
+        end,
+        undo = function(prompt)
+          cancel(prompt):and_then(function(cancelled)
+            if cancelled then
+              vim.schedule(function()
+                return_prompt_to_input(prompt.payload.text)
+              end)
+            end
+          end)
+        end,
+        delete = cancel,
+      })
+    end, 'Failed to list queued prompts: ')
   end)
 end
 
@@ -1043,6 +1201,26 @@ M.command_defs = {
   export_session = {
     desc = 'Export the session transcript as markdown to a new buffer',
     execute = M.actions.export_session,
+  },
+  copy_transcript = {
+    desc = 'Copy the session transcript as markdown',
+    execute = M.actions.copy_transcript,
+  },
+  copy_session_id = {
+    desc = 'Copy the session ID',
+    execute = M.actions.copy_session_id,
+  },
+  background_tools = {
+    desc = 'Move running tools to the background',
+    execute = M.actions.background_tools,
+  },
+  queued_prompts = {
+    desc = 'Send, take back or delete queued prompts',
+    execute = M.actions.queued_prompts,
+  },
+  reload_config = {
+    desc = 'Reload OpenCode configuration on the server',
+    execute = M.actions.reload_config,
   },
   redo = {
     desc = 'Redo last action',

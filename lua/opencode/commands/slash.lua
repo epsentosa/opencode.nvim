@@ -139,13 +139,23 @@ local function skill_command(skill, invocation, run_skill)
   }
 end
 
+-- V2 servers have no share endpoint.
+local v1_only = { ['/share'] = true, ['/unshare'] = true }
+
+---@param slash_cmd string
+---@return boolean
+function M.is_supported(slash_cmd)
+  local connection = require('opencode.state').opencode_server
+  return not (v1_only[slash_cmd] and connection and connection.protocol == 'v2')
+end
+
 M.get_commands = Promise.async(function()
   ---@type OpencodeSlashCommand[]
   local result = {}
 
   for slash_cmd, def in pairs(M.get_builtin_command_definitions()) do
     local runtime_def = to_runtime_slash_command(slash_cmd, def)
-    if runtime_def then
+    if runtime_def and M.is_supported(slash_cmd) then
       table.insert(result, runtime_def)
     end
   end
