@@ -127,7 +127,7 @@ opencode.setup({})
 ```
 
 `name` must be unique. Built-in names (`commands`, `context`, `files`,
-`skills`, and `subagents`) are reserved. `complete` receives a
+`skills`, `skill_mentions`, and `subagents`) are reserved. `complete` receives a
 `CompletionContext` with `input`, `trigger_char`, `line`, and `cursor_pos`, and
 may return either a `Promise<CompletionItem[]>` or an item array. The registry
 adds `source_name` to returned items so `on_complete` can be called after

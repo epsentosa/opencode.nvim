@@ -365,6 +365,16 @@ describe('format_message', function()
     assert.same({ start_byte = 16, end_byte = 23 }, input.agents[1].mention)
   end)
 
+  it('attaches mentioned skills still present in the prompt, by name', function()
+    local ChatContext = require('opencode.context.chat_context')
+    ChatContext.context.mentioned_skills = { 'humanizer-indonesia', 'deleted' }
+    local input = context.format_message('rewrite @humanizer-indonesia please'):wait()
+    ChatContext.context.mentioned_skills = {}
+    assert.same({
+      { name = 'humanizer-indonesia', mention = { start_byte = 8, end_byte = 28 } },
+    }, input.skills)
+  end)
+
   it('checks each distinct attached path spelling and the current file', function()
     mock_context.mentioned_files = { '/tmp/foo.lua', '/tmp/foo.lua', '/tmp/./foo.lua' }
     mock_context.current_file = {

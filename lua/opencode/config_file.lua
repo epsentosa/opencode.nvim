@@ -189,6 +189,11 @@ M.get_subagents = Promise.async(function()
   return resource('list_subagents'):await() or {}
 end)
 
+---@type fun(): Promise<OpencodeSkill[]>
+M.get_skills = Promise.async(function()
+  return resource('list_skills'):await() or {}
+end)
+
 ---@type fun(directory?:string): Promise<table<string, table>|nil>
 M.get_user_commands = Promise.async(function(directory)
   return resource('get_user_commands', directory and { directory = directory }):await()

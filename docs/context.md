@@ -50,11 +50,17 @@ If the selection is in the current file, the plugin sends just the selection
 and not the whole file. The agent can still read the file if it needs to.
 Mentioning the file with `@` sends it anyway.
 
-## Mention files and agents
+## Mention files, agents and skills
 
-In insert mode in the input, `@` opens completion for files and agents, and `~`
-opens your file picker. With OpenCode V1, an MP4 file mentioned in the
+In insert mode in the input, `@` opens completion for skills, files and agents,
+and `~` opens your file picker. With OpenCode V1, an MP4 file mentioned in the
 prompt is attached as `video/mp4`.
+
+A skill picked after `@` (`@humanizer-indonesia`) is attached to the message as
+a skill, like in the opencode TUI, and can sit anywhere in the prompt. Skills
+are listed before files, so a skill's own folder doesn't win. OpenCode V2 loads
+it natively; with V1 its instructions are appended to the prompt. Deleting the
+`@name` from the prompt before sending drops the skill.
 
 ![Mention completion menu showing file and agent suggestions after typing @](https://github.com/user-attachments/assets/5a98226e-c784-4ebf-a563-90dde5cc4e2a)
 

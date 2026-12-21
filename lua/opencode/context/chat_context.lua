@@ -11,6 +11,7 @@ M.context = {
   selections = {},
   review_comments = {},
   mentioned_subagents = {},
+  mentioned_skills = {},
   current_file = nil,
   cursor_data = nil,
   linter_errors = nil,
@@ -378,6 +379,28 @@ function M.clear_subagents()
   state.context.set_context_updated_at(vim.uv.now())
 end
 
+---@param name string
+function M.add_skill(name)
+  M.context.mentioned_skills = M.context.mentioned_skills or {}
+  if not vim.tbl_contains(M.context.mentioned_skills, name) then
+    table.insert(M.context.mentioned_skills, name)
+  end
+  state.context.set_context_updated_at(vim.uv.now())
+end
+
+---@param name string
+function M.remove_skill(name)
+  M.context.mentioned_skills = vim.tbl_filter(function(existing)
+    return existing ~= name
+  end, M.context.mentioned_skills or {})
+  state.context.set_context_updated_at(vim.uv.now())
+end
+
+function M.clear_skills()
+  M.context.mentioned_skills = {}
+  state.context.set_context_updated_at(vim.uv.now())
+end
+
 ---@param selections? OpencodeContextSelection[]
 function M.unload_attachments(selections)
   cleared_selections = vim.deepcopy(M.context.selections or {})
@@ -420,6 +443,7 @@ function M.consume_attachments(sent, target)
   end
   target.mentioned_files = remove_values(target.mentioned_files, sent.mentioned_files)
   target.mentioned_subagents = remove_values(target.mentioned_subagents, sent.mentioned_subagents)
+  target.mentioned_skills = remove_values(target.mentioned_skills, sent.mentioned_skills)
   local remaining = {}
   for _, selection in ipairs(target.selections or {}) do
     local consumed = false
@@ -457,6 +481,11 @@ end
 
 function M.get_mentioned_subagents()
   return M.context.mentioned_subagents or {}
+end
+
+---@return string[]
+function M.get_mentioned_skills()
+  return M.context.mentioned_skills or {}
 end
 
 -- Chat-context-aware get_diagnostics that considers stored selections
@@ -714,6 +743,7 @@ function M.capture_message(context_data, context_config, range)
   local captured = {
     files = M.file_candidates(context_data, context_config),
     agents = context_data.mentioned_subagents or {},
+    skills = context_data.mentioned_skills or {},
     selections = {},
     automatic = {},
     review_comments = context_data.review_comments or {},
@@ -869,6 +899,16 @@ function M.assemble_message(prompt, captured, previous_context, submission_conte
     local agent = { name = name }
     attach_mention(agent, prompt)
     request.agents[#request.agents + 1] = agent
+  end
+  -- Names only: the messaging service resolves them against the target's skill
+  -- catalog. A skill whose @name was deleted from the prompt is not attached.
+  for _, name in ipairs(captured.skills or {}) do
+    local skill = { name = name }
+    attach_mention(skill, prompt)
+    if skill.mention then
+      request.skills = request.skills or {}
+      request.skills[#request.skills + 1] = skill
+    end
   end
   local automatic_context = vim.list_slice(captured.automatic)
   if captured.git_directory then

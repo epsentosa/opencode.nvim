@@ -30,6 +30,57 @@ local function consume_sent_attachments(tab_id, submission_context)
   end
 end
 
+local function resolve_skill(lease, skill, target)
+  local connection = lease.connection
+  local location = lease.observation:read().session.location or target.location
+  if type(skill) ~= 'string' then
+    if connection == target.connection and vim.deep_equal(location, target.location) then
+      return skill
+    end
+    skill = skill.name
+  end
+  local skills =
+    connection.operations.list_skills(connection, location, util.apply_path_map, util.apply_reverse_path_map):await()
+  for _, entry in ipairs(skills) do
+    if entry.name == skill then
+      return entry
+    end
+  end
+  error('Unknown skill: ' .. skill)
+end
+
+---Turn @skill mentions (names from the editor context) into attachments for
+---the target's protocol: V2 sends them as native skill attachments next to any
+---/skill attachment; V1 has none, so their content is appended to the text
+---(after the prompt, which keeps the other mentions' byte offsets valid).
+---@param lease OpencodeSessionLease
+---@param target {connection: OpencodeServer, location: OpencodeLocation}
+---@param params table Assembled submit input
+---@param attached? OpencodeV2SkillInput[] Skills already attached by /skill
+local function attach_mentioned_skills(lease, target, params, attached)
+  local mentioned = params.skills or {}
+  params.skills = attached
+  if #mentioned == 0 then
+    return
+  end
+  local seen, skills = {}, vim.deepcopy(attached or {})
+  for _, skill in ipairs(skills) do
+    seen[skill.id] = true
+  end
+  for _, mention in ipairs(mentioned) do
+    local record = resolve_skill(lease, mention.name, target)
+    if lease.connection.protocol == 'v2' then
+      if not seen[record.id] then
+        seen[record.id] = true
+        skills[#skills + 1] = { id = record.id, mention = mention.mention }
+      end
+    else
+      params.text = params.text .. '\n\n' .. record.content
+    end
+  end
+  params.skills = #skills > 0 and skills or nil
+end
+
 ---@param lease OpencodeSessionLease
 ---@param prompt string
 local function prepare_message(lease, target, input, prompt)
@@ -49,7 +100,10 @@ local function prepare_message(lease, target, input, prompt)
     end
   end
   local overrides, model_update = observation:prepare_message(opts, selected)
+  local attached = overrides.skills
+  overrides.skills = nil
   params = vim.tbl_extend('force', params, overrides)
+  attach_mentioned_skills(lease, target, params, attached)
   params.system = opts.system or config.default_system_prompt or nil
   return params, selected_model, model_update
 end
@@ -117,25 +171,6 @@ local function submit_message(lease, session, target, input, prompt)
     return
   end
   return result
-end
-
-local function resolve_skill(lease, skill, target)
-  local connection = lease.connection
-  local location = lease.observation:read().session.location or target.location
-  if type(skill) ~= 'string' then
-    if connection == target.connection and vim.deep_equal(location, target.location) then
-      return skill
-    end
-    skill = skill.name
-  end
-  local skills =
-    connection.operations.list_skills(connection, location, util.apply_path_map, util.apply_reverse_path_map):await()
-  for _, entry in ipairs(skills) do
-    if entry.name == skill then
-      return entry
-    end
-  end
-  error('Unknown skill: ' .. skill)
 end
 
 ---@return OpencodeSubmissionTarget

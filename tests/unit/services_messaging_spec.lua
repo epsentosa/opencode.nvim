@@ -656,6 +656,29 @@ describe('opencode.services.messaging', function()
       end)
     end
 
+    for _, protocol in ipairs({ 'v1', 'v2' }) do
+      it('attaches ' .. protocol .. ' @skill mentions from the prompt', function()
+        connection.protocol = protocol
+        local submitted
+        observation.submit = function(_, params)
+          submitted = params
+          return successful_submission()
+        end
+        context.ChatContext.context.mentioned_skills = { 'review' }
+        local running = messaging.send_message('use @review now')
+        publish_metadata()
+        assert.equals('reply', running:wait().kind)
+        if protocol == 'v2' then
+          assert.equals('use @review now', submitted.text)
+          assert.same({ { id = 'native-review', mention = { start_byte = 4, end_byte = 11 } } }, submitted.skills)
+        else
+          assert.equals('use @review now\n\nskill instructions', submitted.text)
+          assert.is_nil(submitted.skills)
+        end
+        assert.same({}, context.ChatContext.get_mentioned_skills())
+      end)
+    end
+
     for _, failure in ipairs({ 'catalog', 'activation' }) do
       it('releases the draft subscription on ' .. failure .. ' failure', function()
         if failure == 'catalog' then

@@ -617,6 +617,7 @@
 ---@field cursor_data OpencodeContextCursorData|nil
 ---@field mentioned_files string[]|nil
 ---@field mentioned_subagents string[]|nil
+---@field mentioned_skills string[]|nil Skill names attached with @name, sent as native skill attachments
 ---@field selections OpencodeContextSelection[]|nil
 ---@field review_comments? OpencodeContextReviewComment[]
 ---@field linter_errors OpencodeDiagnostic[]|nil

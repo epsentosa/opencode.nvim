@@ -66,6 +66,7 @@ function M.restore(snapshot)
     selections = {},
     review_comments = {},
     mentioned_subagents = {},
+    mentioned_skills = {},
     current_file = nil,
     cursor_data = nil,
     linter_errors = nil,
@@ -288,6 +289,20 @@ end
 
 function M.clear_subagents()
   ChatContext.clear_subagents()
+end
+
+---@param name string
+function M.add_skill(name)
+  ChatContext.add_skill(name)
+end
+
+---@param name string
+function M.remove_skill(name)
+  ChatContext.remove_skill(name)
+end
+
+function M.clear_skills()
+  ChatContext.clear_skills()
 end
 
 function M.unload_attachments()

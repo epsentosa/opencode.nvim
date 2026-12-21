@@ -9,6 +9,7 @@ local kind_priority = {
   review_comment_item = 3,
   mentioned_file = 4,
   subagent = 5,
+  skill = 5,
 }
 
 ---@generic T
@@ -212,6 +213,27 @@ local function add_subagents_items(ctx)
 end
 
 ---@param ctx OpencodeContext
+---@return CompletionItem[]
+local function add_skills_items(ctx)
+  local items = {}
+  for _, skill in ipairs(ctx.mentioned_skills or {}) do
+    table.insert(
+      items,
+      create_context_item(
+        skill .. ' (skill)',
+        'skill',
+        true,
+        'Select to remove skill ' .. skill,
+        icons.get('skill'),
+        nil,
+        kind_priority.skill
+      )
+    )
+  end
+  return items
+end
+
+---@param ctx OpencodeContext
 ---@return CompletionItem
 local function add_diagnostics_item(ctx)
   return create_context_item(
@@ -284,6 +306,7 @@ local context_source = {
     vim.list_extend(items, add_review_comment_items(ctx))
     vim.list_extend(items, add_mentioned_files_items(ctx))
     vim.list_extend(items, add_subagents_items(ctx))
+    vim.list_extend(items, add_skills_items(ctx))
 
     if #input > 0 then
       items = vim.tbl_filter(function(item)
@@ -311,6 +334,10 @@ local context_source = {
       local subagent_name = item.data.name:gsub(' %(agent%)$', '')
       context.remove_subagent(subagent_name)
       input_win.remove_mention(subagent_name)
+    elseif type == 'skill' then
+      local skill_name = item.data.name:gsub(' %(skill%)$', '')
+      context.remove_skill(skill_name)
+      input_win.remove_mention(skill_name)
     elseif type == 'selection_item' then
       context.remove_selection(item.data.additional_data --[[@as OpencodeContextSelection]])
     elseif type == 'review_comment_item' then

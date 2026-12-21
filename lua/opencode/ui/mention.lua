@@ -10,6 +10,11 @@ function M.highlight_all_mentions(buf, callback)
   -- Clear existing extmarks
   pcall(vim.api.nvim_buf_clear_namespace, buf, mentions_namespace, 0, -1)
 
+  local skills = {}
+  for _, name in ipairs(require('opencode.context').ChatContext.get_mentioned_skills()) do
+    skills['@' .. name] = true
+  end
+
   -- Get all lines in buffer
   local ok_lines, lines = pcall(vim.api.nvim_buf_get_lines, buf, 0, -1, false)
   if not ok_lines then
@@ -33,7 +38,7 @@ function M.highlight_all_mentions(buf, callback)
       -- Add extmark for this mention
       vim.api.nvim_buf_set_extmark(buf, mentions_namespace, row - 1, mention_start - 1, {
         end_col = mention_end,
-        hl_group = 'OpencodeMention',
+        hl_group = skills[line:sub(mention_start, mention_end)] and 'OpencodeMentionSkill' or 'OpencodeMention',
       })
 
       -- Move to search for the next mention
@@ -45,7 +50,7 @@ end
 ---Apply frozen byte ranges from normalized protocol Content.
 ---@param output Output Output object to write to
 ---@param text string The full text content
----@param mentions table[] Mention data with zero-based UTF-8 byte offsets
+---@param mentions table[] Mention data with zero-based UTF-8 byte offsets; optional hl_group overrides OpencodeMention
 ---@param start_line number The starting line index in the output (1-indexed)
 function M.highlight_mentions_in_output(output, text, mentions, start_line)
   for _, mention in ipairs(mentions) do
@@ -70,7 +75,7 @@ function M.highlight_mentions_in_output(output, text, mentions, start_line)
           output:add_extmark(start_line + i - 1, {
             start_col = start_pos - 1,
             end_col = end_pos,
-            hl_group = 'OpencodeMention',
+            hl_group = mention.hl_group or 'OpencodeMention',
             priority = 1000,
           })
           break
@@ -83,7 +88,7 @@ function M.highlight_mentions_in_output(output, text, mentions, start_line)
           output:add_extmark(start_line + i - 1, {
             start_col = col_start,
             end_col = col_end,
-            hl_group = 'OpencodeMention',
+            hl_group = mention.hl_group or 'OpencodeMention',
             priority = 1000,
           } --[[@as OutputExtmark]])
           break
@@ -158,7 +163,9 @@ function M.restore_mentions(buf)
 
   context.clear_subagents()
   context.clear_files()
+  context.clear_skills()
 
+  local unresolved = {}
   M.highlight_all_mentions(buf, function(name)
     local agents = require('opencode.config_file').get_subagents()
 
@@ -176,8 +183,20 @@ function M.restore_mentions(buf)
       if restored_path then
         require('opencode.context').add_file(restored_path)
       end
+      return
     end
+    unresolved[name] = true
   end)
+
+  if next(unresolved) then
+    require('opencode.promise').async(function()
+      for _, skill in ipairs(require('opencode.config_file').get_skills():await()) do
+        if unresolved[skill.name] then
+          context.add_skill(skill.name)
+        end
+      end
+    end)()
+  end
 end
 
 return M

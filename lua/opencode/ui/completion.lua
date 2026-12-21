@@ -8,6 +8,7 @@ local builtin_source_names = {
   context = true,
   files = true,
   skills = true,
+  skill_mentions = true,
   subagents = true,
 }
 
@@ -58,6 +59,7 @@ function M.setup(opts)
   register_source(commands_source.get_source(opts and opts.execute_slash_command), true)
   register_source(context_source.get_source(), true)
   register_source(skills_source.get_source(), true)
+  register_source(skills_source.get_mention_source(), true)
 end
 
 function M.get_trigger_characters()

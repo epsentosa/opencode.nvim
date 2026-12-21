@@ -77,6 +77,15 @@ local function create_winbar_segments()
     })
   end
 
+  local skills = ctx.mentioned_skills or {}
+  if #skills > 0 then
+    table.insert(segments, {
+      icon = icons.get('skill'),
+      text = '(' .. #skills .. ')',
+      highlight = 'OpencodeContextSkill',
+    })
+  end
+
   local attached_count = get_attached_files_count(ctx)
   if context.is_context_enabled('files') and attached_count > 0 then
     table.insert(segments, {

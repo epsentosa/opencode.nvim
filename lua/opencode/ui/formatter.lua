@@ -405,6 +405,10 @@ function M._format_user_prompt(output, text, message)
         if part.mention and part.mention.text then
           table.insert(mentions, part.mention)
         end
+      elseif part.kind == 'skill' then
+        if part.mention and part.mention.text then
+          table.insert(mentions, vim.tbl_extend('force', part.mention, { hl_group = 'OpencodeMentionSkill' }))
+        end
       end
     end
   end

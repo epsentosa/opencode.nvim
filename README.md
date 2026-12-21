@@ -38,7 +38,7 @@ without leaving the editor.
   [Markdown rendering](docs/usage.md#markdown-rendering).
 - [Context](docs/context.md) from the current file,
   [visual selections](docs/context.md#add-a-selection),
-  [`@` file mentions](docs/context.md#mention-files-and-agents), diagnostics,
+  [`@` file mentions](docs/context.md#mention-files-agents-and-skills), diagnostics,
   and [clipboard images](docs/context.md#attach-an-image).
 - [Multiple sessions](docs/usage.md#sessions-and-panel-tabs), each in its own
   panel tab, plus a session picker and

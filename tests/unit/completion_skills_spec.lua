@@ -43,4 +43,37 @@ describe('skill completion', function()
     send:revert()
     open:revert()
   end)
+
+  it('offers skills for @ mentions and records the picked one as a skill', function()
+    local previous_server = state.opencode_server
+    state.jobs.set_server({
+      operations = {
+        list_skills = function()
+          return Promise.new():resolve({
+            { name = 'humanizer-indonesia', description = 'Humanize Indonesian text' },
+            { name = 'other', description = 'Other' },
+          })
+        end,
+      },
+    })
+    local source = skills.get_mention_source()
+    local items = source.complete({ trigger_char = '@', line = 'fix @human', input = 'human', cursor_pos = 10 }):wait()
+    local slash_items = source.complete({ trigger_char = '/', line = '/human', input = 'human', cursor_pos = 6 }):wait()
+    state.jobs.set_server(previous_server)
+
+    assert.equals(1, #items)
+    assert.equals('humanizer-indonesia (skill)', items[1].label)
+    assert.equals('humanizer-indonesia', items[1].insert_text)
+    assert.equals('skill_mentions', items[1].source_name)
+    assert.equals(0, #slash_items)
+
+    local context = require('opencode.context')
+    local mention = require('opencode.ui.mention')
+    local highlight = stub(mention, 'highlight_all_mentions')
+    context.clear_skills()
+    source.on_complete(items[1])
+    assert.same({ 'humanizer-indonesia' }, context.ChatContext.get_mentioned_skills())
+    context.clear_skills()
+    highlight:revert()
+  end)
 end)

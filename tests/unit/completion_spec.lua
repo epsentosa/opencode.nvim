@@ -80,6 +80,9 @@ describe('opencode.ui.completion', function()
         get_source = function()
           return { name = 'skills', priority = 1, complete = function() end }
         end,
+        get_mention_source = function()
+          return { name = 'skill_mentions', priority = 1, complete = function() end }
+        end,
       }
 
       package.loaded['opencode.ui.completion'] = nil
@@ -89,7 +92,7 @@ describe('opencode.ui.completion', function()
       completion.setup()
 
       local sources = completion.get_sources()
-      assert.are.equal(5, #sources)
+      assert.are.equal(6, #sources)
 
       for _, s in ipairs(sources) do
         registered[s.name] = true
@@ -99,6 +102,7 @@ describe('opencode.ui.completion', function()
       assert.is_true(registered['commands'])
       assert.is_true(registered['context'])
       assert.is_true(registered['skills'])
+      assert.is_true(registered['skill_mentions'])
     end)
 
     it('sorts sources in descending priority order after setup', function()
@@ -125,6 +129,9 @@ describe('opencode.ui.completion', function()
       package.loaded['opencode.ui.completion.skills'] = {
         get_source = function()
           return { name = 'skills', priority = 1, complete = function() end }
+        end,
+        get_mention_source = function()
+          return { name = 'skill_mentions', priority = 1, complete = function() end }
         end,
       }
 
@@ -165,6 +172,9 @@ describe('opencode.ui.completion', function()
         get_source = function()
           return { name = 'skills', priority = 1, complete = function() end }
         end,
+        get_mention_source = function()
+          return { name = 'skill_mentions', priority = 1, complete = function() end }
+        end,
       }
 
       package.loaded['opencode.ui.completion'] = nil
@@ -176,7 +186,7 @@ describe('opencode.ui.completion', function()
       end)
 
       local sources = completion.get_sources()
-      assert.are.equal(5, #sources)
+      assert.are.equal(6, #sources)
     end)
   end)
 
