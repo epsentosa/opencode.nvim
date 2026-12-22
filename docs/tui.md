@@ -123,8 +123,7 @@ protocol / CSI u).
 - **Reload** (`/reload`, V2): reloads config, agents, skills, MCP servers and
   plugins for every project the server has open, and cancels permission
   requests and questions that are waiting there.
-- **Session picker**: no preview pane; `<C-d>` asks before deleting and closes
-  a deleted session's tab.
+- **Session picker**: no preview pane; `<C-d>` asks before deleting.
 - **`/new`** opens a new session tab instead of replacing the current one.
 - **Image drop**: dragging image files from the file manager onto the panel
   attaches them (`@pasted_image_…`) instead of pasting their paths.

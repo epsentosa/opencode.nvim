@@ -252,10 +252,8 @@ describe('opencode.ui.session_picker', function()
     end)
   end)
 
-  describe('delete action – session switch on ancestor deletion', function()
+  describe('delete action', function()
     local original
-    local switch_stub
-    local select_stub
     local connection
 
     local root_session = { id = 'root', parentID = nil, title = 'Root', time = { updated = '2024-01-01' } }
@@ -279,13 +277,6 @@ describe('opencode.ui.session_picker', function()
       stub(session_runtime, 'list_sessions_by_scope').invokes(function()
         return Promise.new():resolve({ root_session, other_root, child_session, grandchild_session })
       end)
-
-      switch_stub = stub(session_runtime, 'switch_session').invokes(function(_id)
-        return Promise.new():resolve(true)
-      end)
-      select_stub = stub(session_runtime, 'select_session').invokes(function(_id)
-        return Promise.new():resolve(true)
-      end)
     end)
 
     after_each(function()
@@ -293,8 +284,6 @@ describe('opencode.ui.session_picker', function()
       if session_runtime.list_sessions_by_scope.revert then
         session_runtime.list_sessions_by_scope:revert()
       end
-      switch_stub:revert()
-      select_stub:revert()
     end)
 
     local function picker_actions()
@@ -308,12 +297,6 @@ describe('opencode.ui.session_picker', function()
       session_picker.pick({ root_session, other_root }, function() end, { scope = 'project' })
       base_picker.pick = orig_pick
       return captured
-    end
-
-    local function run_delete(active, items_in_picker, sessions_to_delete)
-      state.session.set_active(active)
-      local opts = { items = vim.deepcopy(items_in_picker) }
-      picker_actions().delete.fn(sessions_to_delete, opts):wait()
     end
 
     it('keeps successful deletions reflected in the picker when a later deletion fails', function()
@@ -413,68 +396,45 @@ describe('opencode.ui.session_picker', function()
       assert.equals('Root', root_session.title)
     end)
 
-    it('switches session when the active session direct parent is deleted', function()
-      run_delete(child_session, { root_session, other_root }, root_session)
-
-      assert.stub(switch_stub).was_called()
-      local called_with = switch_stub.calls[1].vals[1]
-      assert.equals('other-root', called_with.id)
-    end)
-
-    it('switches session when active session grandparent is deleted', function()
-      run_delete(grandchild_session, { root_session, other_root }, root_session)
-
-      assert.stub(switch_stub).was_called()
-      local called_with = switch_stub.calls[1].vals[1]
-      assert.equals('other-root', called_with.id)
-    end)
-
-    it('swaps the deleted active session in place without focusing the panel', function()
-      run_delete(root_session, { root_session, other_root }, root_session)
-
-      assert.stub(switch_stub).was_called(1)
-      assert.equals('other-root', switch_stub.calls[1].vals[1].id)
-      assert.stub(select_stub).was_not_called()
-    end)
-
-    it('skips candidates already open in another tab', function()
-      local session_tabs = require('opencode.state.session_tabs')
-      local owner = stub(session_tabs, 'owner_of').invokes(function(id)
-        return id == 'other-root' and { id = 'other-tab' } or nil
+    it('closes the picker without reloading it when leaving the deleted session', function()
+      local open_stub = stub(session_runtime, 'open').invokes(function()
+        return Promise.new():resolve('ok')
       end)
-      local third = { id = 'third', title = 'Third', time = { updated = '2024-01-01' } }
-      local ok, err = pcall(run_delete, root_session, { root_session, other_root, third }, root_session)
-      owner:revert()
-
-      assert.is_true(ok, tostring(err))
-      assert.stub(switch_stub).was_called(1)
-      assert.equals('third', switch_stub.calls[1].vals[1].id)
-    end)
-
-    it('does NOT switch session when an unrelated root is deleted', function()
-      run_delete(child_session, { root_session, other_root }, other_root)
-
-      assert.stub(switch_stub).was_not_called()
-    end)
-
-    it('resets agent mode when all sessions are deleted and a new session is created', function()
-      local agent_model = require('opencode.services.agent_model')
-      local store = require('opencode.state.store')
-
-      store.set('current_mode', 'explore')
-
-      local ensure_stub = stub(agent_model, 'ensure_current_mode').invokes(function()
-        store.set('current_mode', 'default')
-        return Promise.new():resolve(true)
+      -- The timer behind Promise.delay needs the real scheduler
+      vim.schedule = original.schedule
+      state.session_tabs.reset()
+      state.session_tabs.ensure_current()
+      state.session.set_active(root_session)
+      local closed = 0
+      local opts = {
+        items = { root_session, other_root },
+        close = function()
+          closed = closed + 1
+        end,
+      }
+      local ok, result = pcall(function()
+        return picker_actions().delete.fn(root_session, opts):wait()
       end)
+      open_stub:revert()
+      state.session_tabs.reset()
 
-      run_delete(child_session, { root_session }, root_session)
+      assert.is_true(ok, tostring(result))
+      assert.is_nil(result)
+      assert.equals(1, closed)
+    end)
 
-      assert.stub(switch_stub).was_not_called()
-      assert.stub(ensure_stub).was_called()
-      assert.equals('default', state.current_mode)
+    it('keeps the picker open when an unrelated session is deleted', function()
+      state.session.set_active(child_session)
+      local opts = {
+        items = { root_session, other_root },
+        close = function()
+          error('picker must stay open')
+        end,
+      }
+      local result = picker_actions().delete.fn(other_root, opts):wait()
 
-      ensure_stub:revert()
+      assert.same({ root_session }, result)
+      assert.equals('child', state.active_session.id)
     end)
   end)
 end)

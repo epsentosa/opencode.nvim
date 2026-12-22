@@ -43,6 +43,10 @@ one has its own session, draft, model, and context.
 
 ![Panel with three panel tabs in the tab strip above the conversation](https://raw.githubusercontent.com/sudo-tee/opencode.nvim/docs-assets/usage/panel-tabs.png)
 
+Closing a tab, or deleting its session from the session picker, moves to the
+next tab (the previous one if it was last). Deleting the session of the only tab
+leaves an empty new session, so the panel stays open.
+
 The tab strip is hidden while there is only one tab; set
 `ui.hide_single_tab = false` to always show it. When a session in another tab
 asks a question or needs a permission, you get a notification. Turn that off

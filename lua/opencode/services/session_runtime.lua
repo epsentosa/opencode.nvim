@@ -887,38 +887,65 @@ function M.is_session_or_ancestor_deleted(session_id, delete_ids, all_sessions)
   return false
 end
 
+---The tab that takes over when `runtime` closes: the next one, else the previous one.
+---@param runtime OpencodeSessionTabRuntime
+---@param is_closing? fun(tab: OpencodeSessionTabRuntime): boolean Tabs that cannot take over.
+---@return OpencodeSessionTabRuntime|nil
+local function successor_tab(runtime, is_closing)
+  local previous
+  local passed = false
+  for _, tab in ipairs(session_tabs.list()) do
+    if tab.id == runtime.id then
+      passed = true
+    elseif not (is_closing and is_closing(tab)) then
+      if passed then
+        return tab
+      end
+      previous = tab
+    end
+  end
+  return previous
+end
+
+---@class OpencodeDeleteSessionsOpts
+---@field before_leave? fun() Called before the panel leaves an affected active session; may await.
+---@field on_deleted? fun(session: OpencodeSession) Called after each successful deletion.
+
+---Delete sessions and close the panel tabs showing them or their descendants.
+---An affected active tab hands over to its neighbour; without one it becomes an
+---empty draft, so the panel stays open either way.
 ---@param sessions_to_delete OpencodeSession[] Sessions to delete sequentially.
----@param candidates OpencodeSession[] Ordered replacement candidates from the current selection.
----@param on_deleted? fun(session: OpencodeSession) Called after each successful deletion.
----@return Promise Deletes after replacing an affected active session; rejects on operation failure.
-M.delete_sessions = Promise.async(function(sessions_to_delete, candidates, on_deleted)
+---@param opts? OpencodeDeleteSessionsOpts
+---@return Promise Rejects on operation failure.
+M.delete_sessions = Promise.async(function(sessions_to_delete, opts)
+  opts = opts or {}
   local connection = state.opencode_server
   local to_delete_ids = {}
   for _, s in ipairs(sessions_to_delete) do
     to_delete_ids[s.id] = true
   end
 
-  local deleting_current = false
-  if state.active_session then
-    local all_sessions = Promise.wrap(M.list_sessions_by_scope('project')):await()
-    deleting_current = M.is_session_or_ancestor_deleted(state.active_session.id, to_delete_ids, all_sessions)
+  local all_sessions = Promise.wrap(M.list_sessions_by_scope('project')):await()
+
+  ---@param tab OpencodeSessionTabRuntime
+  ---@param ids table<string, boolean>
+  local function shows_any(tab, ids)
+    return tab.active_session ~= nil and M.is_session_or_ancestor_deleted(tab.active_session.id, ids, all_sessions)
   end
 
-  if deleting_current then
-    -- Swap the session in place: select_session would focus the panel (closing
-    -- a picker that triggered the delete) or switch to another tab that already
-    -- owns the candidate, rebuilding the panel windows.
-    local remaining = vim.tbl_filter(function(item)
-      return not to_delete_ids[item.id] and not session_tabs.owner_of(item.id)
-    end, candidates)
-
-    if #remaining > 0 then
-      M.switch_session(remaining[1]):await()
+  local current = session_tabs.current()
+  if current and shows_any(current, to_delete_ids) then
+    if opts.before_leave then
+      opts.before_leave()
+    end
+    local successor = successor_tab(current, function(tab)
+      return shows_any(tab, to_delete_ids)
+    end)
+    if successor then
+      M.switch_session_tab(successor.id):await()
+      M.close_session_tab(current.id)
     else
-      vim.notify('deleting current session, creating new session')
-      state.model.clear()
-      state.session.set_active(M.create_new_session():await())
-      agent_model.ensure_current_mode():await()
+      M.open({ new_session = true, focus = 'input', start_insert = true }):await()
     end
   end
 
@@ -931,8 +958,13 @@ M.delete_sessions = Promise.async(function(sessions_to_delete, candidates, on_de
         util.apply_path_map
       )
       :await()
-    if on_deleted then
-      on_deleted(session)
+    for _, tab in ipairs(session_tabs.all()) do
+      if tab.id ~= session_tabs.active_id() and shows_any(tab, { [session.id] = true }) then
+        M.close_session_tab(tab.id)
+      end
+    end
+    if opts.on_deleted then
+      opts.on_deleted(session)
     end
   end
 end)
@@ -1203,21 +1235,13 @@ function M.close_session_tab(tab_id)
     return true
   end
 
-  local tabs = session_tabs.list()
-  if #tabs == 1 then
+  local next_runtime = successor_tab(runtime)
+  if not next_runtime then
     session_tabs.set_context(context.get_context())
     ui.teardown_visible_windows(state.windows)
     session_tabs.remove(runtime)
     state.session.clear_active()
     return true
-  end
-
-  local next_runtime
-  for _, candidate in ipairs(tabs) do
-    if candidate.id ~= runtime.id then
-      next_runtime = candidate
-      break
-    end
   end
 
   session_tabs.set_context(context.get_context())

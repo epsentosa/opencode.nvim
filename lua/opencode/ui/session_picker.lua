@@ -268,18 +268,34 @@ function M.pick(sessions, callback, opts)
       label = 'del',
       fn = Promise.async(function(selected, opts)
         local sessions_to_delete = type(selected) == 'table' and selected.id == nil and selected or { selected }
+        local closed = false
         session_runtime
-          .delete_sessions(sessions_to_delete, opts.items or {}, function(session)
-            local idx = util.find_index_of(opts.items, function(item)
-              return item.id == session.id
-            end)
-            if idx > 0 then
-              table.remove(opts.items, idx)
-            end
-          end)
+          .delete_sessions(sessions_to_delete, {
+            -- Leaving the active session moves focus into the panel, which a
+            -- picker cannot survive.
+            before_leave = function()
+              if opts.close then
+                closed = true
+                release_preview()
+                opts.close()
+                Promise.delay(0):await()
+              end
+            end,
+            on_deleted = function(session)
+              local idx = util.find_index_of(opts.items, function(item)
+                return item.id == session.id
+              end)
+              if idx > 0 then
+                table.remove(opts.items, idx)
+              end
+            end,
+          })
           :await()
 
         vim.notify('Deleted ' .. #sessions_to_delete .. ' session(s)', vim.log.levels.INFO)
+        if closed then
+          return nil
+        end
         return opts.items
       end),
       multi_selection = true,
